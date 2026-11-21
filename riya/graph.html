@@ -2,55 +2,68 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>AtmoGraph: Country Network</title>
+<title>AtmoGraph - Supply Risk</title>
 <style>
-  body { margin:0; background:#050a14; font-family: sans-serif; color:#cde; }
-  h3 { margin:12px; font-weight:500; font-size:16px; }
-  svg { width:100%; height:90vh; display:block; }
-  line { stroke:#4a7ea8; }
-  text { fill:#cde; font-size:12px; pointer-events:none; }
+  body { margin: 0; background: #0b1020; color: #e6e6e6; font-family: Arial, sans-serif; }
+  h2 { margin: 12px 16px; font-size: 18px; }
+  svg { width: 100vw; height: calc(100vh - 50px); display: block; }
+  .link { stroke: #3a4a7a; stroke-opacity: 0.7; }
+  .label { font-size: 12px; fill: #e6e6e6; pointer-events: none; }
+  #info { position: fixed; right: 16px; top: 56px; background: #161d33; padding: 10px 14px;
+          border-radius: 8px; font-size: 13px; min-width: 200px; }
 </style>
 </head>
 <body>
-<h3>Country network (supply links)</h3>
-<svg id="graph">
-  <defs>
-    <marker id="arr" viewBox="0 -5 10 10" refX="22" refY="0" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0,-5L10,0L0,5" fill="#7fb3d9"/>
-    </marker>
-  </defs>
-</svg>
-<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<h2>Supply chain ripple view</h2>
+<div id="info">Click a node to see its details</div>
+<svg></svg>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
 <script>
-d3.json("graph.json").then(function (data) {
-  const svg = d3.select("#graph");
-  const width = svg.node().clientWidth, height = svg.node().clientHeight;
+function color(risk) {
+  if (risk >= 1) return "#ff3b3b";   // directly hit
+  if (risk > 0) return "#ffb020";    // ripple effect
+  return "#4aa3ff";                  // no risk
+}
 
-  const degree = {};
-  data.links.forEach(l => {
-    degree[l.source] = (degree[l.source] || 0) + 1;
-    degree[l.target] = (degree[l.target] || 0) + 1;
-  });
+fetch("graph.json")
+  .then(r => r.json())
+  .then(graph => draw(graph));
 
-  const sim = d3.forceSimulation(data.nodes)
-    .force("link", d3.forceLink(data.links).id(d => d.id).distance(120))
-    .force("charge", d3.forceManyBody().strength(-300))
+function draw(graph) {
+  const svg = d3.select("svg");
+  const width = window.innerWidth;
+  const height = window.innerHeight - 50;
+
+  const nodes = graph.nodes.map(d => ({ ...d }));
+  const links = graph.links.map(d => ({ ...d }));
+
+  const sim = d3.forceSimulation(nodes)
+    .force("link", d3.forceLink(links).id(d => d.id).distance(140))
+    .force("charge", d3.forceManyBody().strength(-400))
     .force("center", d3.forceCenter(width / 2, height / 2));
 
-  const link = svg.append("g").selectAll("line").data(data.links).join("line")
-    .attr("stroke-width", d => d.weight)
-    .attr("marker-end", "url(#arr)");
+  const link = svg.append("g").selectAll("line").data(links).join("line")
+    .attr("class", "link")
+    .attr("stroke-width", d => Math.max(1, Math.log(d.weight)));
 
-  const node = svg.append("g").selectAll("circle").data(data.nodes).join("circle")
-    .attr("r", d => 6 + (degree[d.id] || 0) * 2)
-    .style("fill", d => d.type === "country" ? "#1ba8ff" : "#ff8a65")
+  const node = svg.append("g").selectAll("circle").data(nodes).join("circle")
+    .attr("r", 12)
+    .attr("fill", d => color(d.risk))
     .call(d3.drag()
       .on("start", (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
       .on("drag", (e, d) => { d.fx = e.x; d.fy = e.y; })
-      .on("end", (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
+      .on("end", (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }))
+    .on("click", (e, d) => {
+      const ships = links.filter(l => l.source.id === d.id).map(l => `${l.target.id} (${l.weight})`);
+      const gets = links.filter(l => l.target.id === d.id).map(l => `${l.source.id} (${l.weight})`);
+      document.getElementById("info").innerHTML =
+        `<b>${d.id}</b><br>Risk: ${d.risk}<br><br>` +
+        `Ships to: ${ships.join(", ") || "none"}<br>` +
+        `Receives from: ${gets.join(", ") || "none"}`;
+    });
 
-  const label = svg.append("g").selectAll("text").data(data.nodes).join("text")
-    .text(d => d.id).attr("dx", 12).attr("dy", 4);
+  const label = svg.append("g").selectAll("text").data(nodes).join("text")
+    .attr("class", "label").attr("dx", 16).attr("dy", 4).text(d => d.id);
 
   sim.on("tick", () => {
     link.attr("x1", d => d.source.x).attr("y1", d => d.source.y)
@@ -58,7 +71,7 @@ d3.json("graph.json").then(function (data) {
     node.attr("cx", d => d.x).attr("cy", d => d.y);
     label.attr("x", d => d.x).attr("y", d => d.y);
   });
-});
+}
 </script>
 </body>
 </html>
