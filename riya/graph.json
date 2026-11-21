@@ -1,83 +1,82 @@
 {
   "nodes": [
     {
+      "id": "All Things",
+      "risk": 0.25
+    },
+    {
       "id": "Australia",
-      "type": "country"
+      "risk": 0.5
     },
     {
       "id": "China",
-      "type": "country"
+      "risk": 1.0
     },
     {
-      "id": "Foxconn",
-      "type": "company"
+      "id": "France",
+      "risk": 0.25
     },
     {
       "id": "Germany",
-      "type": "country"
+      "risk": 0.5
     },
     {
       "id": "India",
-      "type": "country"
+      "risk": 0.5
+    },
+    {
+      "id": "InnoForge",
+      "risk": 0.25
     },
     {
       "id": "Japan",
-      "type": "country"
-    },
-    {
-      "id": "Samsung",
-      "type": "company"
+      "risk": 0.0
     },
     {
       "id": "United States",
-      "type": "country"
+      "risk": 0.0
     }
   ],
   "links": [
     {
-      "source": "China",
-      "target": "Germany",
-      "weight": 1
+      "source": "All Things",
+      "target": "India",
+      "weight": 30
     },
     {
       "source": "China",
       "target": "Australia",
-      "weight": 1
+      "weight": 80
     },
     {
       "source": "China",
-      "target": "United States",
-      "weight": 1
-    },
-    {
-      "source": "Japan",
       "target": "Germany",
-      "weight": 1
-    },
-    {
-      "source": "Japan",
-      "target": "China",
-      "weight": 1
+      "weight": 120
     },
     {
       "source": "China",
       "target": "India",
-      "weight": 1
+      "weight": 200
     },
     {
-      "source": "Australia",
-      "target": "Japan",
-      "weight": 1
+      "source": "Germany",
+      "target": "France",
+      "weight": 40
     },
     {
-      "source": "Foxconn",
-      "target": "United States",
-      "weight": 1
-    },
-    {
-      "source": "Samsung",
+      "source": "India",
       "target": "Germany",
-      "weight": 1
+      "weight": 60
+    },
+    {
+      "source": "InnoForge",
+      "target": "Germany",
+      "weight": 50
+    },
+    {
+      "source": "Japan",
+      "target": "United States",
+      "weight": 90
     }
   ]
 }
