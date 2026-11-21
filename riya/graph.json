@@ -2,31 +2,31 @@
   "nodes": [
     {
       "id": "All Things",
-      "risk": 0.25
+      "risk": 0.0
     },
     {
       "id": "Australia",
-      "risk": 0.5
+      "risk": 0.0
     },
     {
       "id": "China",
-      "risk": 1.0
+      "risk": 0.0
     },
     {
       "id": "France",
-      "risk": 0.25
+      "risk": 0.0
     },
     {
       "id": "Germany",
-      "risk": 0.5
+      "risk": 0.0
     },
     {
       "id": "India",
-      "risk": 0.5
+      "risk": 0.0
     },
     {
       "id": "InnoForge",
-      "risk": 0.25
+      "risk": 0.0
     },
     {
       "id": "Japan",
