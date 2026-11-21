@@ -1,13 +1,8 @@
-China supplies electronics to Germany and Australia.
-China ships machinery to India.
-China exports textiles to the United States.
-Japan supplies cars to Germany.
-Japan exports semiconductors to China.
-Germany supplies machines to India.
-India imports steel from China.
-India imports coal from Australia.
-Australia exports iron ore to Japan.
-Foxconn ships iPhones to the United States.
-Foxconn ships laptops to India.
-Samsung supplies memory chips to Germany.
-Samsung ships phones to the United States.
+China ships 120 units to Germany.
+InnoForge ships 50 units to Germany.
+All Things ships 30 units to India.
+China ships 80 units to Australia.
+China ships 200 units to India.
+India ships 60 units to Germany.
+Japan ships 90 units to United States.
+Germany ships 40 units to France.
