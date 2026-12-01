@@ -363,3 +363,57 @@ The `.pt` file stores the layers, regions, categories and event types it was tra
 | Render deploy killed or out of memory | Use a bigger instance type |
 
 ---
+
+# Ports and Disruptions
+
+## Ports
+
+  Port            Related information
+  --------------- -----------------------
+  `PORT_IND_01`   India (`IND`)
+  `PORT_CHN_01`   China (`CHN`)
+  `PORT_DEU_01`   Germany (`DEU`)
+  `PORT_USA_01`   United States (`USA`)
+  `PORT_JPN_01`   Japan (`JPN`)
+
+## Disruptions
+
+  -----------------------------------------------------------------------
+  Disruption                          Related information
+  ----------------------------------- -----------------------------------
+  `PORT_STRIKE`                       A strike or labour action at a port
+                                      that may interrupt loading,
+                                      unloading, or other port
+                                      operations.
+
+  `FLOOD`                             Flooding that affects port
+                                      facilities, access roads, storage
+                                      areas, or nearby transport
+                                      infrastructure.
+
+  `EQUIPMENT_FAILURE`                 A breakdown or malfunction of port
+                                      or cargo-handling equipment, such
+                                      as cranes or loading systems.
+
+  `PORT_STRIKE`                       A strike or labour action at a port
+                                      that may interrupt loading,
+                                      unloading, or other port
+                                      operations.
+
+  `FLOOD`                             Flooding that affects port
+                                      facilities, access roads, storage
+                                      areas, or nearby transport
+                                      infrastructure.
+
+  `EQUIPMENT_FAILURE`                 A breakdown or malfunction of port
+                                      or cargo-handling equipment, such
+                                      as cranes or loading systems.
+
+  `STORM`                             Severe weather that may make port
+                                      operations or vessel movements
+                                      unsafe or delayed.
+
+  `ROUTE_CLOSURE`                     A transport route is closed or
+                                      blocked, preventing or delaying
+                                      cargo movement.
+  -----------------------------------------------------------------------
