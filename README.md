@@ -1,233 +1,317 @@
-# AtmoGraph GNN – Ripple Effect Model, API and Dashboard
+# 🌍 AtmoGraph GNN – Ripple Effect Model & API
 
-Given one supply-chain disruption (event type, severity, duration, and the port(s) or route(s) it hits), the GNN predicts an impact score from 0 to 1 for every **port, industry and country**. This is the "ripple effect" shown on the dashboard.
+![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-GNN-EE4C2C?logo=pytorch&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
+![Data](https://img.shields.io/badge/Data-Live%20from%20team%20API-8A2BE2)
+![Deploy](https://img.shields.io/badge/Deploy-Render-46E3B7)
 
-> **Note:** the training labels come from a rule-based simulator (`simulate()` in `atmograph_gnn.py`), not from real-world outcomes. The real graph has no impact labels. Treat the GNN as a fast scenario simulator that imitates that rule. The ranking of affected industries is more reliable than the exact values. The rule constants (severity scale, route-to-port share, supplier damping) are assumptions and should be agreed with the team.
+> **In one sentence:** you tell the model about **one supply-chain disruption** (what happened, how bad, how long, where), and it tells you **how badly every port 🚢, industry 🏭 and country 🌐 will be hit** (a score from 0 to 1).
 
-## How it works
+This is the **"ripple effect"**: a storm at one port spreads to the industries that use it, then to the industries they supply, then to whole countries.
 
-1. **Graph.** A heterogeneous graph of 5 node types: Country, Industry, Port, ShippingRoute and Disruption. Edges: `HAS_INDUSTRY`, `SUPPLIES` (directional: supplier → buyer), `USES_PORT`, `LOCATED_IN`, `FROM_PORT`, `TO_PORT`, `AFFECTS`. Reverse edges are added automatically.
-2. **Model.** A 5-layer heterogeneous GNN (`HeteroConv` + `GraphConv`, hidden size 48, residual connections). Five layers are used because the country-level ripple needs about 5 hops: disruption → route → port → industry → industry → country. Three output heads predict port, industry and country impact. Outputs are clamped to 0..1 at prediction time.
-3. **Training.** 2,000 random synthetic scenarios (1 to 3 targets, ports and routes mixed), 40 epochs, Adam (lr 2e-3), MSE loss. The best epoch on a validation set is kept.
-4. **Labels (the rule).** Disruption magnitude grows with severity and duration. A port hit loses a little less when its capacity is high. A route hit passes half of its impact to its two end ports. Port impact then flows to industries through `USES_PORT`, spreads between industries through `SUPPLIES` (3 rounds, damped by half), and is averaged per country.
+---
 
-## Files
+## ✨ What's new in this version
 
-| File | Purpose |
+| Before | Now |
 |---|---|
-| `atmograph_gnn.py` | Builds the graph, trains the GNN, saves the weights |
-| `atmograph_hetero_gnn.pt` | Trained weights plus metadata (created by training) |
-| `gnn_service.py` | Loads the weights and runs predictions (`AtmoGraphPredictor`) |
-| `gnn_api.py` | FastAPI endpoints, and serves the web page at `/` |
-| `Index.html` | Dashboard web page (single file, no build step) |
-| `data/synthetic/*.csv` | Graph data (see "Data files" below) |
+| Graph data came from example **CSV files** | Graph data comes **live from the team's API** (`/graph`) |
+| Weights trained on CSV data | Weights trained on the **live graph** |
+| Needed a `data/synthetic/` folder | **No data folder needed** |
+| Only ran on one computer | **Deployed on Render** as its own API |
 
-All files must be in the same project folder, and the file names must match exactly (no `(4)`, `(5)` suffixes from repeated downloads), because the code imports them by name.
+The graph is built by Mayank's team API. **This project only reads it**, so nothing in his project is changed.
+
+---
+
+## 🗺️ Workflow chart
+
+### 1. Big picture: from data to prediction
+
+```mermaid
+flowchart LR
+    A["🌐 Team API<br/>GET /graph<br/>(live graph data)"]:::api
+    B["📥 api_loader.py<br/>downloads and converts<br/>the graph"]:::code
+    C["💾 graph_snapshot.json<br/>backup copy"]:::file
+    D["🧠 atmograph_gnn.py<br/>trains the GNN"]:::train
+    E["📦 atmograph_hetero_gnn.pt<br/>trained weights"]:::file
+    F["⚙️ gnn_service.py<br/>loads weights + graph<br/>makes predictions"]:::code
+    G["🚀 gnn_api.py<br/>FastAPI endpoints"]:::api
+    H["👤 You / a website<br/>POST /gnn/predict"]:::user
+
+    A --> B
+    B -. "saves after each good download" .-> C
+    C -. "used only if the API is down" .-> B
+    B --> D
+    D --> E
+    B --> F
+    E --> F
+    F --> G
+    H --> G
+    G --> H
+
+    classDef api fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;
+    classDef code fill:#dcfce7,stroke:#16a34a,color:#14532d;
+    classDef file fill:#fef9c3,stroke:#ca8a04,color:#713f12;
+    classDef train fill:#fae8ff,stroke:#a21caf,color:#581c87;
+    classDef user fill:#ffe4e6,stroke:#e11d48,color:#881337;
+```
+
+### 2. What happens when you send a request
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 👤 You
+    participant A as 🚀 gnn_api.py
+    participant S as ⚙️ gnn_service.py
+    participant M as 🧠 GNN model
+
+    Note over A,S: At server start: the graph is downloaded once<br/>and the trained weights are loaded
+    U->>A: POST /gnn/predict (event, severity, days, target)
+    A->>A: check the input (severity 1-5, days 2-30)
+    A->>S: predict(...)
+    S->>M: build the scenario graph and run the model
+    M-->>S: impact for every port, industry, country
+    S-->>A: numbers rounded to 4 decimals
+    A-->>U: JSON with impacts, top 5 industries and a flat nodes list
+```
+
+### 3. The ripple (how the impact spreads)
+
+```mermaid
+flowchart LR
+    D["⚡ Disruption<br/>(storm, strike...)"]:::d --> R["🛣️ Route"]:::r
+    D --> P["🚢 Port"]:::p
+    R -- "passes half of its impact<br/>to its two end ports" --> P
+    P -- "USES_PORT" --> I["🏭 Industry"]:::i
+    I -- "SUPPLIES<br/>(supplier to buyer)" --> I2["🏭 Buyer industry"]:::i
+    I --> C["🌐 Country"]:::c
+    I2 --> C
+
+    classDef d fill:#fee2e2,stroke:#dc2626,color:#7f1d1d;
+    classDef r fill:#e0e7ff,stroke:#4f46e5,color:#312e81;
+    classDef p fill:#cffafe,stroke:#0891b2,color:#164e63;
+    classDef i fill:#dcfce7,stroke:#16a34a,color:#14532d;
+    classDef c fill:#fef3c7,stroke:#d97706,color:#78350f;
+```
+
+> 💡 The charts show on GitHub automatically. In VS Code, install the extension **"Markdown Preview Mermaid Support"** to see them.
+
+---
+
+## 🧩 How it works (simple version)
+
+1. **📥 Load the graph.** At startup, `api_loader.py` downloads the graph from the team API. It has 5 node types (Country, Industry, Port, ShippingRoute, Disruption) and these links: `HAS_INDUSTRY`, `SUPPLIES`, `USES_PORT`, `LOCATED_IN`, `FROM_PORT`, `TO_PORT`, `AFFECTS`. It is downloaded **once**, not for every request.
+2. **🧠 The model.** A 5-layer graph neural network (hidden size 48). Five layers are used because the country-level ripple needs about 5 hops: disruption → route → port → industry → industry → country. Three output heads predict port, industry and country impact, clamped to 0..1.
+3. **🎓 Training.** The model trains on 2,000 random scenarios (1 to 3 targets each), 40 epochs, and keeps the best epoch on a validation set.
+4. **📏 Labels (the rule).** The live graph has **no impact scores**, so the training labels come from a rule, `simulate()` in `atmograph_gnn.py`:
+   - bigger severity and longer duration mean a bigger hit
+   - a port with high capacity loses a little less
+   - a route hit passes half of its impact to its two end ports
+   - port impact flows to industries, then spreads along supplier links (3 rounds, halved each time), then is averaged per country
+5. **⚡ Prediction.** For every request, the model calculates fresh numbers from three things: the **trained weights**, the **graph in memory** and **your request**.
+
+> ⚠️ **Honest note:** the numbers imitate the rule above. They are **not real-world outcomes**. The ranking of affected industries is more reliable than the exact values. The rule constants (severity scale, route share, supplier damping) are assumptions to agree with the team.
+
+---
+
+## 📁 Files
+
+| File | What it does |
+|---|---|
+| `atmograph_gnn.py` | Defines the model, makes the training scenarios, **trains** and saves the weights |
+| `api_loader.py` | Downloads the live graph from the team API and converts it for the GNN |
+| `gnn_service.py` | Loads weights and graph, checks they match, makes predictions (`AtmoGraphPredictor`) |
+| `gnn_api.py` | FastAPI app with all the web endpoints |
+| `atmograph_hetero_gnn.pt` | The trained weights (**created by training**) |
+| `graph_snapshot.json` | Backup copy of the last good graph (**created automatically**) |
+| `requirements.txt` | Python packages |
+| `.gitignore` | Files git should ignore |
 
 ```
-project/
+AtmoGraph_abhi/
 ├── atmograph_gnn.py
-├── atmograph_hetero_gnn.pt
+├── api_loader.py
 ├── gnn_service.py
 ├── gnn_api.py
-├── Index.html
-├── README.md
-└── data/synthetic/
-    ├── countries.csv
-    ├── industries.csv
-    ├── ports.csv
-    ├── shipping_routes.csv
-    ├── disruptions.csv
-    ├── transactions.csv
-    └── industry_port_links.csv
+├── atmograph_hetero_gnn.pt      ← made by training
+├── graph_snapshot.json          ← made automatically
+├── requirements.txt
+├── .gitignore
+└── README.md
 ```
 
-## 1. Install
+All file names must match exactly (no `(4)` suffixes from repeated downloads), because the code imports them by name.
 
+---
+
+## 🚀 Run it on your computer
+
+**1. Install** (once, inside your virtual environment):
 ```
-pip install torch torch_geometric numpy fastapi uvicorn
+pip install -r requirements.txt
 ```
 
-Only if you read the graph from Neo4j instead of CSV files:
-
-```
-pip install neo4j
-```
-
-## 2. Train (only when the data or the model code changes)
-
-Run from the project folder, so that `data/synthetic` is found:
-
+**2. Train** (only when the model code changes or the team's graph changes its structure):
 ```
 python atmograph_gnn.py
 ```
+Check the output:
+- first line: `source: team API (/graph)` ✅
+- last line: `saved atmograph_hetero_gnn.pt (trained on: team API (/graph))` ✅
 
-The first output line shows the data source. It should say `source: CSV files in data/synthetic`. If it says `MOCK`, the CSV folder was not found and the model trained on fake backup data.
+The first run can take a minute while the team's free server wakes up. Messages like `attempt 1/4 failed` are normal if a later attempt works.
 
-Training also prints test tables (MAE for port, industry and country, plus a "top5" score for finding the most affected industries) for the GNN against two baselines (predict zero, per-node average), on random scenarios, on unseen port/route targets, and on the 10 real disruption rows. It then prints a demo for one real disruption and saves the weights.
-
-Training overwrites `atmograph_hetero_gnn.pt`. The `.pt` file and the `data/synthetic` folder must always come from the same run.
-
-The `.pt` file also stores the number of layers and the region, industry-category and event-type lists it was trained on. At startup `gnn_service.py` compares them with the loaded data and stops with a clear message if they differ.
-
-## 3. Run the API and the dashboard
-
+**3. Start the API:**
 ```
 python -m uvicorn gnn_api:app --reload
 ```
 
+**4. Open in your browser:**
+
 | Address | What you get |
 |---|---|
-| http://127.0.0.1:8000/ | The dashboard (`Index.html`) |
-| http://127.0.0.1:8000/docs | Interactive API docs |
-| http://127.0.0.1:8000/health | Health check |
+| http://127.0.0.1:8000/docs | Interactive page to try every endpoint |
+| http://127.0.0.1:8000/health | Is it running, which data source, counts |
+| http://127.0.0.1:8000/gnn/options | All valid event types, port ids and route ids |
 
-The model is loaded once, when the server starts.
+### 📊 Example training result
 
-## Dashboard (`Index.html`)
+The model beats both simple baselines by a large margin (MAE: lower is better; top5: higher is better):
 
-The page asks the API what is allowed (`GET /gnn/options`), so you can only choose values the model understands:
+| Model | Port MAE | Industry MAE | Country MAE | Top-5 score |
+|---|---|---|---|---|
+| Predict zero | 0.1452 | 0.1909 | 0.1909 | 0.10 |
+| Per-node average | 0.1595 | 0.1961 | 0.1953 | 0.26 |
+| **GNN (5-layer)** | **0.0074** | **0.0194** | **0.0126** | **0.84** |
 
-- **What happened?** Event type, taken from the data.
-- **How severe?** Slider from 1 to 5.
-- **How long?** Slider from 2 to 30 days (the range the model was trained on).
-- **Where does it hit?** Choose one or more ports and routes.
+The live graph has 5 countries, 50 industries, 5 ports, 8 routes and 10 disruptions.
 
-After **Show the ripple effect** it shows a summary headline, the top 5 most affected industries, and full lists for ports, industries and countries (first 8 shown, with a "Show all" button). Targets are marked "(hit)". Each score has a level:
+---
 
-| Score | Level |
-|---|---|
-| below 10% | Minimal |
-| 10% to 30% | Low |
-| 30% to 50% | Moderate |
-| 50% to 70% | High |
-| 70% and above | Severe |
-
-Notes:
-
-- Open the page through the server (http://127.0.0.1:8000/), not by double-clicking the file. This way the page and the API share one address. To point a page at an API on another address, add `?api=http://host:8000` to the page URL. Note that `gnn_api.py` has no CORS settings, so a different address only works if you add them.
-- Fonts load from Google Fonts. Without internet the page falls back to system fonts.
-- There are three looks of the same page. Pick one and save it as `Index.html`:
-
-| File | Look |
-|---|---|
-| `Index.html` (default) | Soft teal, follows the device light/dark setting |
-| `Index_chart.html` | "Chart paper": white, blue, hard borders and offset shadows |
-| `Index_night.html` | "Night ops": dark navy with cyan accents and glowing bars |
-
-Only the styling differs. The behaviour and the API calls are identical.
-
-## Endpoints
+## 🔌 Endpoints
 
 ### `GET /gnn/options`
-Returns the valid event types, port ids, route ids and allowed ranges.
-
-```json
-{
-  "event_types": ["EQUIPMENT_FAILURE", "FLOOD", "PORT_STRIKE", "ROUTE_CLOSURE", "STORM"],
-  "ports": ["P1", "P2"],
-  "routes": ["R1", "R2"],
-  "severity_range": [1, 5],
-  "duration_days_range": [1, 60]
-}
-```
-(Lists shortened. The real response lists all 5 ports and 8 routes. Event types come from the data, so always check this endpoint instead of guessing.)
+Valid event types, port ids, route ids and allowed ranges. **Always check here instead of guessing names.**
 
 ### `POST /gnn/predict`
 Request:
 ```json
 {
-  "event_type": "PORT_STRIKE",
+  "event_type": "STORM",
   "severity": 5,
-  "duration_days": 20,
-  "target_ids": ["P1"]
+  "duration_days": 21,
+  "target_ids": ["PORT_CHN_01"]
 }
 ```
-- `event_type`: one of the values from `/gnn/options`
-- `severity`: 1 to 5
-- `duration_days`: 1 to 60 (the model was trained on 2 to 30, so values above 30 are treated as 30)
-- `target_ids`: one or more port ids (P..) or route ids (R..), mixed allowed
 
-Response:
+| Field | Rule |
+|---|---|
+| `event_type` | One of the values from `/gnn/options` |
+| `severity` | 1 (mild) to 5 (severe) |
+| `duration_days` | 2 to 30 (the range the model was trained on) |
+| `target_ids` | One or more port or route ids. Both `PORT_CHN_01` and `Port:PORT_CHN_01` work |
+
+Response (shortened):
 ```json
 {
-  "input": {"event_type": "PORT_STRIKE", "severity": 5, "duration_days": 20, "targets": ["P1"]},
-  "port_impact": {"P0": 0.0, "P1": 0.41},
-  "industry_impact": {"I0": 0.02},
-  "country_impact": {"C0": 0.06},
-  "top_industries": [{"id": "I48", "impact": 0.53}]
+  "input": {"event_type": "STORM", "severity": 5, "duration_days": 21, "targets": ["PORT_CHN_01"]},
+  "port_impact": {"PORT_CHN_01": 0.6712, "PORT_DEU_01": 0},
+  "industry_impact": {"CHN_AUTO": 1, "CHN_SEMI": 0.9116},
+  "country_impact": {"CHN": 0.8448, "DEU": 0.0163},
+  "top_industries": [{"id": "CHN_AUTO", "impact": 1}, {"id": "CHN_SEMI", "impact": 0.9116}],
+  "nodes": [{"id": "Port:PORT_CHN_01", "type": "Port", "impact": 0.6712}]
 }
 ```
-(Maps shortened. The real response has every port, industry and country, and `top_industries` holds the 5 highest.)
+- `top_industries` holds the 5 most affected industries.
+- `nodes` is one flat list for a node-graph frontend. Its ids use the same `Type:ID` form as the team's `/graph`, so each impact matches a node directly. Routes get no impact score, because the model predicts ports, industries and countries only.
+- Errors return **HTTP 422** with a message listing what is allowed.
 
-Errors return HTTP 422: an unknown event type or id gives a message listing what is allowed, and a value outside the allowed range (for example severity 6) is rejected by the request validation.
+### `POST /gnn/reload`
+Re-reads the team's graph **now**, without restarting. If the reload fails (API down, or new categories the weights don't know), the old graph keeps being used and the error is shown. If `RELOAD_TOKEN` is set, send it in the header `X-Reload-Token`.
 
 ### `GET /health`
-Returns `{"status": "ok"}`.
-
-## Use inside the main FastAPI project
-
-```python
-from gnn_api import router as gnn_router
-app.include_router(gnn_router)
+```json
+{
+  "status": "ok",
+  "data_source": "team API (/graph)",
+  "graph_loaded_at": "2026-12-01T11:30:39+00:00",
+  "counts": {"I": 50, "P": 5, "R": 8, "C": 5},
+  "last_reload_error": null
+}
 ```
 
-This adds `/gnn/options` and `/gnn/predict` only. The `/` page and `/health` belong to the standalone app in `gnn_api.py`. When used this way, the model loads on first use. To load it at startup instead, call `gnn_api.preload()` when your app starts.
+---
 
-You can also call the model directly from Python:
+## ☁️ Deploy on Render
 
-```python
-from gnn_service import AtmoGraphPredictor
-predictor = AtmoGraphPredictor()      # load once, not per request
-predictor.predict("STORM", 4, 10, ["P2", "R1"])
-```
+Your own live address: **https://atmograph-gnn.onrender.com**
 
-## Data files
+1. Push the project to GitHub (branch `abhi_`). Make sure `atmograph_hetero_gnn.pt` and `graph_snapshot.json` are included.
+2. On render.com: **New + → Web Service** → connect the repo.
+3. Fill in:
 
-The graph is rebuilt from these CSV files at startup (and for training). The listed columns are the ones used:
-
-| File | Columns used |
+| Setting | Value |
 |---|---|
-| `countries.csv` | `country_id`, `region` |
-| `industries.csv` | `industry_id`, `industry_category`, `country_id` |
-| `ports.csv` | `port_id`, `capacity_index` (0 to 100), `country_id` |
-| `shipping_routes.csv` | `route_id`, `source_port_id`, `destination_port_id`, `transit_days`, `route_capacity_index` (0 to 100) |
-| `disruptions.csv` | `disruption_id`, `event_type`, `severity`, `duration_days`, `target_id` (a port or route id) |
-| `transactions.csv` | `supplier_industry_id`, `buyer_industry_id`, `dependency_strength` |
-| `industry_port_links.csv` | `industry_id`, `port_id`, `share` |
+| Branch | `abhi_` |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `uvicorn gnn_api:app --host 0.0.0.0 --port $PORT` |
+| Environment variable | `PYTHON_VERSION` = `3.14.7` |
 
-The current weights were trained on 5 countries, 50 industries, 5 ports and 8 routes, 4 regions, 10 industry categories and 5 event types.
+4. Click **Create Web Service**, wait for the build, then open `/health` and `/docs` on your address.
 
-## Settings (environment variables)
+📝 Good to know:
+- 😴 The **free plan sleeps** when idle, so the first request after a break can take up to a minute.
+- 🧠 Free Render has about 512 MB of memory. If the deploy runs out of memory, use a bigger instance.
+- This is a **separate service** from the team's API. The team's service only provides the graph.
+
+---
+
+## ⚙️ Settings (environment variables)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CSV_DIR` | `data/synthetic` | Folder with the CSV files |
+| `API_BASE` | `https://atmograph-ripple-effect.onrender.com` | Address of the team API that provides `/graph` |
+| `API_SNAPSHOT` | `graph_snapshot.json` | Where the backup copy of the graph is saved |
 | `GNN_WEIGHTS` | `atmograph_hetero_gnn.pt` | Weights file to save (training) or load (API) |
-| `USE_NEO4J` | off | Set to `1` to read the live Neo4j graph instead of CSV |
-| `NEO4J_URI` | `bolt://localhost:7687` | Neo4j address. Use the bolt port 7687, not 7474 (that is the browser) |
-| `NEO4J_USER` | `neo4j` | Neo4j user |
-| `NEO4J_PASSWORD` | none (required) | Neo4j password. Never hard-code or commit it |
+| `GRAPH_REFRESH_MINUTES` | `0` (off) | Re-read the team's graph automatically every N minutes |
+| `RELOAD_TOKEN` | none | If set, `/gnn/reload` needs the header `X-Reload-Token` |
+| `CORS_ORIGINS` | `*` (everyone) | Websites allowed to call the API from a browser, comma-separated |
+| `PYTHON_VERSION` | (Render default) | Set on Render only |
 
-If you use Neo4j, train and run the API with the same variables set, for example `USE_NEO4J=1 python atmograph_gnn.py`.
+---
 
-## Switching to real data
+## 🔄 When the team's data changes
 
-1. Put the real CSVs in `data/synthetic/` (or set `CSV_DIR`, or use Neo4j).
-2. Run `python atmograph_gnn.py` again.
-3. Commit the new `atmograph_hetero_gnn.pt` together with the CSV folder.
+| What changed | What to do |
+|---|---|
+| Values changed, same structure | Call `POST /gnn/reload` (or set `GRAPH_REFRESH_MINUTES`) |
+| New industries, ports, regions, categories or event types | **Retrain** with `python atmograph_gnn.py`, then commit and push the new `.pt` |
+| The team's `/graph` JSON format changed | Update `api_loader.py` |
 
-No code changes are needed. The event types, regions and industry categories are read from the data. Note that the training script still creates its labels with the rule-based simulator. Real impact labels would need a change in `simulate()`.
+The `.pt` file stores the layers, regions, categories and event types it was trained on. At startup, `gnn_service.py` compares them with the loaded graph and stops with a clear message if they differ.
 
-## Common errors
+---
+
+## 🛠️ Common errors
 
 | Error | Fix |
 |---|---|
-| `ModuleNotFoundError: gnn_service` | Run the command from the project folder and make sure `gnn_service.py` is there |
-| `ModuleNotFoundError: atmograph_gnn` | A file still has a download suffix, such as `atmograph_gnn (8).py`. Rename it to `atmograph_gnn.py` |
+| `ModuleNotFoundError: numpy` (or torch, fastapi) | Activate your `.venv`, then run `pip install -r requirements.txt` |
+| `ModuleNotFoundError: api_loader` / `atmograph_gnn` | The file is missing, or still has a download suffix like `(8)`. Rename it |
 | `FileNotFoundError ... .pt` | Run `python atmograph_gnn.py` first |
-| `FileNotFoundError ... .csv` | A file from the "Data files" table is missing from `data/synthetic/`, or you started from the wrong folder |
-| `size mismatch for enc.country.weight` / `Weights/data mismatch` | The `.pt` was trained on different data (often MOCK data) than the CSVs now loaded. Run `python atmograph_gnn.py`, check the first line says `CSV files in data/synthetic`, then restart the API |
-| `KeyError: 'NEO4J_PASSWORD'` | Set `NEO4J_PASSWORD` before using `USE_NEO4J=1` |
-| HTTP 422 on `/gnn/predict` | Check allowed values with `GET /gnn/options` (event types are written like `PORT_STRIKE`, not `strike`) |
-| Page says "Can't reach the AtmoGraph API" | Start the API with `python -m uvicorn gnn_api:app --reload`, open http://127.0.0.1:8000/ and reload |
+| `The /graph data does not have the expected shape` | The team's graph is missing something. The message lists what. Fix the data or update `api_loader.py` |
+| `ConnectionError: could not download ...` | The team's server is down or asleep and there is no `graph_snapshot.json`. Open the team's `/graph` in a browser, wait, and retry |
+| `Weights/data mismatch` | The `.pt` was trained on a different graph. Run `python atmograph_gnn.py`, then restart the API |
+| HTTP 422 on `/gnn/predict` | Check allowed values with `GET /gnn/options` |
+| `favicon.ico 404` in the log | Harmless. Browsers ask for a tab icon and the API has none |
+| Render deploy killed or out of memory | Use a bigger instance type |
+
+---
+
+## 🧾 Notes
+
+- The old CSV and Neo4j loading code still exists inside `atmograph_gnn.py`, but nothing calls it anymore. The graph comes **only** from the live API (plus the saved backup copy if the API is unreachable).
+- The `.pt` file and the graph it was trained on must always match. Train again whenever the graph structure changes.
