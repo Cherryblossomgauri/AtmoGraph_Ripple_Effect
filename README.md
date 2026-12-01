@@ -10,21 +10,6 @@
 
 This is the **"ripple effect"**: a storm at one port spreads to the industries that use it, then to the industries they supply, then to whole countries.
 
----
-
-## ✨ What's new in this version
-
-| Before | Now |
-|---|---|
-| Graph data came from example **CSV files** | Graph data comes **live from the team's API** (`/graph`) |
-| Weights trained on CSV data | Weights trained on the **live graph** |
-| Needed a `data/synthetic/` folder | **No data folder needed** |
-| Only ran on one computer | **Deployed on Render** as its own API |
-
-The graph is built by Mayank's team API. **This project only reads it**, so nothing in his project is changed.
-
----
-
 ## 🗺️ Workflow chart
 
 ### 1. Big picture: from data to prediction
