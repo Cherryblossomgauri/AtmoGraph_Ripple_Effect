@@ -7,14 +7,8 @@ Schema (from Mayank's graph):
 
 Task: given ONE disruption, predict impact (0..1) on every Port, Industry, Country.
 
-Data source (picked automatically):
-  1. USE_NEO4J=1                      -> reads the live Neo4j graph
-  2. folder data/synthetic/ exists    -> reads the team's CSV files (same data Mayank loads)
-  3. otherwise                        -> fake graph with the same shape
-Run:  python atmograph_gnn.py      (from the repo root, so data/synthetic is found)
-Real Neo4j:  set NEO4J_URI / NEO4J_USER / NEO4J_PASSWORD, then
-                   USE_NEO4J=1 python atmograph_gnn.py
-                   (Python driver uses bolt port 7687, NOT 7474 which is the browser)
+Data source: the live graph from the team API (GET /graph), read by api_loader.py. No CSV files.
+Run:  python atmograph_gnn.py
 
 IMPORTANT: the real graph has NO impact labels. Labels here come from the
 simulate() rule below, so this is a SURROGATE of a rule, not a predictor of
@@ -39,6 +33,7 @@ ROUTE_TO_PORT = 0.5    # share of a route disruption passed to its end ports
 SUPPLY_DAMP = 0.5      # how much of a supplier's impact passes to its buyer
 SUPPLY_ITERS = 3
 USE_NEO4J = os.getenv("USE_NEO4J") == "1"
+USE_API = True   # live data only: the graph is always read from the team API (/graph), see api_loader.py
 CSV_DIR = os.getenv("CSV_DIR", "data/synthetic")
 WEIGHTS_FILE = os.getenv("GNN_WEIGHTS", "atmograph_hetero_gnn.pt")
 CAP_SCALE = 100.0      # real capacity_index / route_capacity_index are 0..100 (seen: 40..96)
@@ -379,12 +374,8 @@ def demo(model, S, raw, scen, disruption_id):
 
 
 if __name__ == "__main__":
-    if USE_NEO4J:
-        raw, src = fetch_from_neo4j(), "Neo4j"
-    elif os.path.isdir(CSV_DIR):
-        raw, src = load_from_csv(CSV_DIR), f"CSV files in {CSV_DIR}"
-    else:
-        raw, src = make_mock_raw(), "MOCK (same counts/fields as real)"
+    from api_loader import fetch_from_api
+    raw, src = fetch_from_api(), "team API (/graph)"
     S = build_static(raw)
     print("source:", src, "| nodes:", S["n"], "| disruptions:", len(raw["disruption"]))
 

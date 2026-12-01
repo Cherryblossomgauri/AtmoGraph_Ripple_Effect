@@ -5,10 +5,10 @@ Put these files in the same folder / repo root:
     atmograph_gnn.py          (training script, keep its name)
     atmograph_hetero_gnn.pt   (trained weights, created when the training script finishes)
     gnn_service.py            (this file)
-and keep data/synthetic/*.csv available (the graph structure is rebuilt from it at startup).
+and api_loader.py (the graph is downloaded live from the team API at startup, no CSV files needed).
 
 IMPORTANT: the .pt file must be trained on the SAME data that is loaded here.
-If the CSVs (or the feature code) change, run `python atmograph_gnn.py` again.
+If the API graph (or the feature code) change, run `python atmograph_gnn.py` again.
 At startup this file checks that weights and data match and raises a clear error if not.
 
 Usage in FastAPI:
@@ -57,20 +57,16 @@ DEFAULT_LAYERS = 5  # the training script saves the 5-layer GNN
 RETRAIN_HINT = (
     "The saved weights do not match the data/code being loaded. "
     "Fix: run `python atmograph_gnn.py` from the project folder (it must say "
-    "'source: CSV files in data/synthetic', not MOCK) to create a new "
+    "'source: team API (/graph)') to create a new "
     f"{WEIGHTS_PATH}, then start the app again."
 )
 
 
-# Loads the graph data using the same rules as training: Neo4j, else the CSV folder, else fake data.
-# NOTE: CSV_DIR is a relative path, so start the server from the project folder; otherwise the
-# CSVs are not found and the fake fallback causes the 'weights/data mismatch' error below.
+# Loads the graph live from the team API (/graph), the same way training does.
+# Needs api_loader.py in the same folder. API_BASE (env var) can change the API address.
 def _load_raw():
-    if g.USE_NEO4J:
-        return g.fetch_from_neo4j()
-    if os.path.isdir(g.CSV_DIR):
-        return g.load_from_csv(g.CSV_DIR)
-    return g.make_mock_raw()
+    from api_loader import fetch_from_api
+    return fetch_from_api()
 
 
 # Safety check. A weights file only fits the exact data it was trained on (same number of
