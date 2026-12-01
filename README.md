@@ -86,9 +86,9 @@ flowchart LR
 
 ---
 
-## 🧩 How it works (simple version)
+## 🧩 How it works
 
-1. **📥 Load the graph.** At startup, `api_loader.py` downloads the graph from the team API. It has 5 node types (Country, Industry, Port, ShippingRoute, Disruption) and these links: `HAS_INDUSTRY`, `SUPPLIES`, `USES_PORT`, `LOCATED_IN`, `FROM_PORT`, `TO_PORT`, `AFFECTS`. It is downloaded **once**, not for every request.
+1. **📥 Load the graph.** At startup, `api_loader.py` downloads the graph from the team API. It has 5 node types (Country, Industry, Port, ShippingRoute, Disruption) and these links: `HAS_INDUSTRY`, `SUPPLIES`, `USES_PORT`, `LOCATED_IN`, `FROM_PORT`, `TO_PORT`, `AFFECTS`. It is downloaded **once**, not for every request. (Every node and link type is explained in the next section.)
 2. **🧠 The model.** A 5-layer graph neural network (hidden size 48). Five layers are used because the country-level ripple needs about 5 hops: disruption → route → port → industry → industry → country. Three output heads predict port, industry and country impact, clamped to 0..1.
 3. **🎓 Training.** The model trains on 2,000 random scenarios (1 to 3 targets each), 40 epochs, and keeps the best epoch on a validation set.
 4. **📏 Labels (the rule).** The live graph has **no impact scores**, so the training labels come from a rule, `simulate()` in `atmograph_gnn.py`:
@@ -99,6 +99,74 @@ flowchart LR
 5. **⚡ Prediction.** For every request, the model calculates fresh numbers from three things: the **trained weights**, the **graph in memory** and **your request**.
 
 > ⚠️ **Honest note:** the numbers imitate the rule above. They are **not real-world outcomes**. The ranking of affected industries is more reliable than the exact values. The rule constants (severity scale, route share, supplier damping) are assumptions to agree with the team.
+
+---
+
+## 🔗 The graph: nodes and links
+
+The team API describes the world as a **graph**: **nodes** are things, and **links** (also called relationships or edges) say how things are connected. The GNN passes information along these links, which is how the ripple spreads.
+
+### 🟦 The 5 node types
+
+| Node | Emoji | What it is | Data used |
+|---|---|---|---|
+| **Country** | 🌐 | A country | `country_id`, `region` |
+| **Industry** | 🏭 | An industry inside a country, for example `CHN_AUTO` | `industry_id`, `industry_category` |
+| **Port** | 🚢 | A seaport, for example `PORT_CHN_01` | `port_id`, `capacity_index` (0 to 100) |
+| **ShippingRoute** | 🛣️ | A sea route between two ports | `route_id`, `transit_days`, `route_capacity_index` (0 to 100) |
+| **Disruption** | ⚡ | An event such as a storm or strike | `disruption_id`, `event_type`, `severity`, `duration_days` |
+
+### 🟩 The 7 link types
+
+Think of each link as a short sentence that joins two things. The examples use real id names from the live graph to show the idea. Which exact pairs are linked is stored in the team's graph.
+
+| Link | Reads like | What it refers to | Example |
+|---|---|---|---|
+| **`HAS_INDUSTRY`** | "Country **has** industry" | Which industries belong to which country. It lets the model average industry impacts into one score per country. | `CHN` → `CHN_AUTO` (China has an auto industry) |
+| **`SUPPLIES`** | "Industry **sells to** industry" | Business dependence between industries. Direction: **supplier → buyer**. If the supplier is hit, the buyer suffers too. Extra value: `dependency_strength` (how much the buyer depends on it). | `CHN_SEMI` → `CHN_AUTO` (a chip industry supplying a car industry) |
+| **`USES_PORT`** | "Industry **ships through** port" | Which port an industry uses to move its goods. This is the link that carries a port problem into industries. Extra value: `share` (how big a part of its shipping goes through that port). | `CHN_AUTO` ↔ `PORT_CHN_01` |
+| **`LOCATED_IN`** | "Port **is in** country" | The country a port sits in. | `PORT_CHN_01` ↔ `CHN` |
+| **`FROM_PORT`** | "Route **starts at** port" | The starting port of a shipping route. | `ROUTE_001` ↔ its first port |
+| **`TO_PORT`** | "Route **ends at** port" | The destination port of a shipping route. With `FROM_PORT`, it gives a route its two end ports, which is how a route problem reaches ports. | `ROUTE_001` ↔ its last port |
+| **`AFFECTS`** | "Disruption **hits** port or route" | What an event damages. These are the **targets** you send in `target_ids`. | `DISR_002` (a storm) → `PORT_CHN_01` |
+
+Only `SUPPLIES` has a fixed direction (supplier → buyer). For the others, the loader works out the roles from the node types, so it doesn't matter which way the arrow points in the API. **Reverse links are added automatically**, so information can flow both ways.
+
+### 🧭 Map of all links
+
+```mermaid
+flowchart LR
+    Dis["⚡ Disruption"]:::d
+    Rt["🛣️ ShippingRoute"]:::r
+    Pt["🚢 Port"]:::p
+    Ind["🏭 Industry"]:::i
+    Ctry["🌐 Country"]:::c
+
+    Dis -- "AFFECTS" --> Pt
+    Dis -- "AFFECTS" --> Rt
+    Rt -- "FROM_PORT" --> Pt
+    Rt -- "TO_PORT" --> Pt
+    Ind -- "USES_PORT" --> Pt
+    Pt -- "LOCATED_IN" --> Ctry
+    Ctry -- "HAS_INDUSTRY" --> Ind
+    Ind -- "SUPPLIES (supplier to buyer)" --> Ind
+
+    classDef d fill:#fee2e2,stroke:#dc2626,color:#7f1d1d;
+    classDef r fill:#e0e7ff,stroke:#4f46e5,color:#312e81;
+    classDef p fill:#cffafe,stroke:#0891b2,color:#164e63;
+    classDef i fill:#dcfce7,stroke:#16a34a,color:#14532d;
+    classDef c fill:#fef3c7,stroke:#d97706,color:#78350f;
+```
+
+### 📖 Example: how the links carry a storm
+
+A storm hits `PORT_CHN_01`:
+1. `AFFECTS` marks that port as the target.
+2. `USES_PORT` passes the impact to the industries that ship through it, such as `CHN_AUTO`.
+3. `SUPPLIES` passes it on to the buyers of those industries, with less strength each round.
+4. `HAS_INDUSTRY` groups the hit industries by country, so the country score (for example `CHN` 0.84) can be averaged.
+
+If a **route** is hit instead, `FROM_PORT` and `TO_PORT` pass half of its impact to the route's two end ports, and then the same steps follow.
 
 ---
 
@@ -295,8 +363,3 @@ The `.pt` file stores the layers, regions, categories and event types it was tra
 | Render deploy killed or out of memory | Use a bigger instance type |
 
 ---
-
-## 🧾 Notes
-
-- The old CSV and Neo4j loading code still exists inside `atmograph_gnn.py`, but nothing calls it anymore. The graph comes **only** from the live API (plus the saved backup copy if the API is unreachable).
-- The `.pt` file and the graph it was trained on must always match. Train again whenever the graph structure changes.
