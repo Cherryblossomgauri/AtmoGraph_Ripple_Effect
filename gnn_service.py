@@ -21,7 +21,7 @@ Usage in FastAPI:
     predictor = AtmoGraphPredictor()          # load ONCE at startup, not per request
 
     class Req(BaseModel):
-        event_type: str                        # one of the event types in the data, e.g. "storm", "strike"
+        event_type: str                        # one of the event types in the data, e.g. "PORT_STRIKE" (the full list is returned by GET /gnn/options)
         severity: int                          # 1..5
         duration_days: int                     # 2..30 (longer values are treated as 30)
         target_ids: list[str]                  # e.g. ["P2"] or ["R1"] (port / route ids)
