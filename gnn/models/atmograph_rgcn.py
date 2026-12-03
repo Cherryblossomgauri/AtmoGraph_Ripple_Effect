@@ -3,7 +3,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from gnn.models.weighted_rgcn import WeightedRelationalConv
+from models.weighted_rgcn import WeightedRelationalConv
 
 
 class AtmoGraphRGCN(nn.Module):
