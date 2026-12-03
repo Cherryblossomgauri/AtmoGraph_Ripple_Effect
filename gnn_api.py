@@ -2,7 +2,7 @@
 gnn_api.py - API-only FastAPI service for the AtmoGraph GNN (no dashboard).
 
 Needs, in the same folder: atmograph_gnn.py, atmograph_hetero_gnn.pt, gnn_service.py, api_loader.py
-(and data/synthetic/ if you do not use the team API).
+(the graph is downloaded live from the team API at startup, so no CSV files are needed).
 
 Run alone:
     python -m uvicorn gnn_api:app --reload
