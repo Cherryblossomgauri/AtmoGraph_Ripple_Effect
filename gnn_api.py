@@ -29,7 +29,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -188,6 +188,7 @@ def root():
 
 from fastapi import Response
 
+# Browsers request /favicon.ico automatically. Returning 204 (no content) avoids 404 noise in the logs.
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
     return Response(status_code=204)
