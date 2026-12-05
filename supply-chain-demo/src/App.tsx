@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { generateTestGraph } from "./performance";
 import ForceGraph2D from "react-force-graph-2d";
 import "./App.css";
 import { getGraphData } from "./api";
@@ -305,6 +306,18 @@ function App() {
               ? "Graph connection failed"
               : "Graph data loaded"}
         </div>
+        <button
+  onClick={() => {
+    const testData = generateTestGraph();
+
+    setGraphData(testData);
+    setSelectedNode(null);
+
+    console.log("1000-node performance test graph loaded");
+  }}
+>
+  Run 1000 Node Test
+</button>
       </header>
 
       <main className="network-page">
