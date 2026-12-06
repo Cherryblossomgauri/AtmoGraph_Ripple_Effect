@@ -34,6 +34,8 @@ ID_PROP = {"Country": "country_id", "Industry": "industry_id", "Port": "port_id"
 
 
 def _rel_type(r):
+    """Return the relationship type in upper case (e.g. "SUPPLIES").
+    Reads 'type', 'label' or 'rel_type', and falls back to the middle part of the relationship id."""
     t = r.get("type") or r.get("label") or r.get("rel_type")
     if not t:  # fall back to the middle part of ids like "Country:IND|HAS_INDUSTRY|Industry:IND_AGRI"
         parts = str(r.get("id", "")).split("|")
