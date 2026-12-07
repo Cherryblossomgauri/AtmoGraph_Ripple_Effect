@@ -92,6 +92,30 @@ uvicorn backend.main:app --reload
 
 API docs: `http://127.0.0.1:8000/docs`.
 
+### Prediction API
+
+The existing graph endpoints and `/analyze` NLP endpoint remain available. The GNN is loaded once at API startup and is exposed through:
+
+- `GET /model/health` — GNN checkpoint readiness and device.
+- `GET /model/metadata` — supported event types, model port/route IDs, and industries.
+- `POST /predict` — structured scenario to GNN prediction.
+- `POST /predict/natural-language` — user-written disruption text through the existing graph-backed spaCy entity resolver, scenario extraction, and GNN inference.
+
+Example natural-language request:
+
+```json
+{
+  "text": "A severe equipment failure at Synthetic China Port is expected to last 10 days.",
+  "top_k": 10
+}
+```
+
+The natural-language bridge recognizes the five event types used by the current checkpoint. If severity or duration is omitted, it applies explicit prototype defaults (severity 3/5 and duration 7 days) and reports those assumptions in `extracted_scenario.extraction`. A single unambiguous port or shipping route must resolve to an ID present in the trained GNN graph.
+
+For local development, `ATMOGRAPH_GRAPH_API_URL` defaults to `http://127.0.0.1:8000/graph`. Set it to the deployed `/graph` URL in the hosting environment. The news scraper/news-to-NER feed is intentionally not included; your teammate can later pass its extracted text or structured events into this API contract.
+
+The current model and scenario labels are synthetic; prediction values are prototype outputs, not validated real-world forecasts.
+
 ## Model outputs
 
 The model has a shared graph encoder and three heads:
@@ -105,3 +129,8 @@ Normalization statistics are fitted on training scenarios and reused for validat
 ## Git branch workflow
 
 Keep `main` stable and develop this architecture on `refactor/atmograph-new-architecture`. See `docs/github_workflow.md` for commands.
+
+
+### Generic news language and clarification
+
+The natural-language endpoint accepts ordinary news phrasing rather than requiring model enum labels. The bridge recognizes broader evidence-backed wording for equipment failures, floods, port strikes, route closures, and storms. If a report only says “port disruption”, “port congestion”, or another generic disruption without identifying its cause, the API returns `success: false` and `needs_clarification: true` with extracted country mentions where available. It does not guess a cause or send an unsupported class to the GNN. The current checkpoint is trained on five event classes only; genuinely unspecified incidents need a separately trained general-disruption class before they can be scored.

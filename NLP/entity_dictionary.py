@@ -1,11 +1,15 @@
 """Fetch graph entities and create spaCy phrase-matching patterns."""
 
 import time
+import os
 from collections import defaultdict
 import requests
 import spacy
 
-API_URL = "https://atmograph-ripple-effect.onrender.com/graph"
+API_URL = os.getenv(
+    "ATMOGRAPH_GRAPH_API_URL",
+    f"http://127.0.0.1:{os.getenv('PORT', '8000')}/graph",
+)
 ENTITY_LABELS = {
     "Country": ("COUNTRY", "country_name"),
     "Industry": ("INDUSTRY", "industry_name"),
