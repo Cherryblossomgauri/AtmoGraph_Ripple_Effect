@@ -73,6 +73,8 @@ def reload_graph() -> AtmoGraphPredictor:
 
 
 def _refresher():
+    """Background loop: every GRAPH_REFRESH_MINUTES, re-read the graph and swap it in.
+    If a reload fails, the old graph stays in use and the error is printed."""
     while True:
         time.sleep(REFRESH_MINUTES * 60)
         try:
