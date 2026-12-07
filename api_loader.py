@@ -161,6 +161,9 @@ def raw_from_graph(g, cap_scale=100.0):
 
 
 def _download(base, tries, wait, timeout):
+    """Download <base>/graph and return the parsed JSON.
+    Retries up to `tries` times, waiting `wait` seconds between attempts, because a free Render
+    server may be asleep. Raises ConnectionError if every attempt fails."""
     url = base.rstrip("/") + "/graph"
     last = None
     for i in range(tries):
