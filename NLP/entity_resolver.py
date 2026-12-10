@@ -2,11 +2,30 @@
 import re
 from collections import defaultdict
 from spacy.tokens import Span
+from NLP.aliases import NOT_A_COUNTRY_NEXT_WORDS
 from NLP.entity_dictionary import (
     load_graph_data,
     load_entities,
     build_nlp,
 )
+
+# Labels that exist in the graph. spaCy's own labels (GPE, DATE, ORG ...) are
+# reported separately instead of being looked up as graph entities.
+GRAPH_LABELS = {"COUNTRY", "INDUSTRY", "PORT", "SHIPPING_ROUTE", "DISRUPTION"}
+
+# Whole-word patterns. Plain substring tests wrongly matched "port" inside
+# "reports", "airport", "export" and "transport".
+ROUTE_CONTEXT_RE = re.compile(
+    r"\b(?:shipping|trade|sea|maritime)\s+(?:routes?|lanes?|corridors?)\b"
+    r"|\b(?<!en\s)routes?\b|\b(?:canal|strait|waterway|passage|channel)\b",
+    re.IGNORECASE,
+)
+PORT_CONTEXT_RE = re.compile(
+    r"\b(?:ports?|harbou?rs?|terminals?|docks?|dockworkers?|dockers?|"
+    r"berths?|quays?|wharf|wharves)\b",
+    re.IGNORECASE,
+)
+BETWEEN_RE = re.compile(r"\bbetween\b|\bfrom\b.+\bto\b", re.IGNORECASE)
 
 
 # --------------------------------------------------
@@ -43,8 +62,17 @@ class EntityResolver:
         for node in self.graph_data.get("nodes", []):
             self.nodes[node["id"]] = node
 
-        # Index relationships
+        self.graph_source = self.graph_data.get("source", "unknown")
+
+        # Index relationships (O(1) lookups instead of scanning every edge)
         self.relationships = self.graph_data.get("relationships", [])
+        self._out = defaultdict(list)
+        self._in = defaultdict(list)
+        for rel in self.relationships:
+            source_id, target_id = rel.get("source"), rel.get("target")
+            if source_id and target_id:
+                self._out[(source_id, rel.get("type"))].append(target_id)
+                self._in[(target_id, rel.get("type"))].append(source_id)
 
         # Map disruptions to their affected targets
         self.affected_targets = defaultdict(list)
@@ -99,7 +127,10 @@ class EntityResolver:
         property_name = name_properties.get(node_type)
 
         if property_name and properties.get(property_name):
-            return str(properties[property_name]).replace("_", " ")
+            value = str(properties[property_name])
+            # Only disruption types are prettified ("PORT_STRIKE" -> "PORT STRIKE");
+            # route IDs such as ROUTE_001 must stay exactly as they are.
+            return value.replace("_", " ") if node_type == "Disruption" else value
 
         return str(node_id)
 
@@ -109,35 +140,11 @@ class EntityResolver:
 
     def get_relationship_targets(self, source_id, relationship_type):
         """Return outgoing relationship targets."""
-        targets = []
-
-        for rel in self.relationships:
-            if (
-                rel.get("source") == source_id
-                and rel.get("type") == relationship_type
-            ):
-                target_id = rel.get("target")
-
-                if target_id:
-                    targets.append(target_id)
-
-        return targets
+        return list(self._out.get((source_id, relationship_type), []))
 
     def get_relationship_sources(self, target_id, relationship_type):
         """Return incoming relationship sources."""
-        sources = []
-
-        for rel in self.relationships:
-            if (
-                rel.get("target") == target_id
-                and rel.get("type") == relationship_type
-            ):
-                source_id = rel.get("source")
-
-                if source_id:
-                    sources.append(source_id)
-
-        return sources
+        return list(self._in.get((target_id, relationship_type), []))
 
     # --------------------------------------------------
     # COUNTRY RESOLUTION
@@ -199,13 +206,20 @@ class EntityResolver:
         """Extract graph-matched country IDs from the text."""
         mentioned_countries = set()
 
-        country_lookup = {
-            normalize(record["name"]): record["node_id"]
-            for record in self.entities.get("COUNTRY", [])
-        }
+        country_lookup = {}
+        for record in self.entities.get("COUNTRY", []):
+            country_lookup[normalize(record["name"])] = record["node_id"]
+            aliases = record.get("aliases", []) or []
+            if isinstance(aliases, str):
+                aliases = [part.strip() for part in aliases.split("|") if part.strip()]
+            for alias in aliases:
+                country_lookup[normalize(alias)] = record["node_id"]
 
         for ent in doc.ents:
             if ent.label_ == "COUNTRY":
+                next_token = doc[ent.end] if ent.end < len(doc) else None
+                if next_token is not None and next_token.lower_ in NOT_A_COUNTRY_NEXT_WORDS:
+                    continue
                 node_id = country_lookup.get(normalize(ent.text))
 
                 if node_id:
@@ -223,28 +237,12 @@ class EntityResolver:
         Infer whether the disruption affects a Port or ShippingRoute
         using the sentence in which the disruption is mentioned.
         """
-        context = normalize(ent.sent.text)
+        context = ent.sent.text
 
-        route_terms = (
-            "route closure",
-            "shipping route",
-            "shipping lane",
-            "sea lane",
-            "trade route",
-        )
-
-        port_terms = (
-            "port",
-            "harbor",
-            "harbour",
-            "port operations",
-            "port terminal",
-        )
-
-        if any(term in context for term in route_terms):
+        if ROUTE_CONTEXT_RE.search(context):
             return "ShippingRoute"
 
-        if any(term in context for term in port_terms):
+        if PORT_CONTEXT_RE.search(context):
             return "Port"
 
         return None
@@ -353,6 +351,7 @@ class EntityResolver:
         doc = self.nlp(text)
 
         results = []
+        other_entities = []
 
         # Resolve country mentions first
         mentioned_countries = self.get_country_mentions(doc)
@@ -360,6 +359,10 @@ class EntityResolver:
         for ent in doc.ents:
 
             label = ent.label_
+
+            if label not in GRAPH_LABELS:
+                other_entities.append({"text": ent.text, "label": label})
+                continue
 
             # ------------------------------------------
             # DISRUPTION RESOLUTION
@@ -370,7 +373,15 @@ class EntityResolver:
                 candidates = [
                     candidate
                     for candidate in self.entities.get("DISRUPTION", [])
-                    if normalize(candidate["name"]) == normalize(ent.text)
+                    if (
+                        normalize(candidate["name"]) == normalize(ent.text)
+                        or normalize(ent.text) in {
+                            normalize(alias) for alias in (
+                                candidate.get("aliases", []) if isinstance(candidate.get("aliases", []), list)
+                                else str(candidate.get("aliases", "")).split("|")
+                            )
+                        }
+                    )
                 ]
 
                 expected_target_type = (
@@ -487,7 +498,15 @@ class EntityResolver:
                 candidates = [
                     record
                     for record in entity_records
-                    if normalize(record["name"]) == normalize(ent.text)
+                    if (
+                        normalize(record["name"]) == normalize(ent.text)
+                        or normalize(ent.text) in {
+                            normalize(alias) for alias in (
+                                record.get("aliases", []) if isinstance(record.get("aliases", []), list)
+                                else str(record.get("aliases", "")).split("|")
+                            )
+                        }
+                    )
                 ]
 
                 if len(candidates) == 1:
@@ -500,7 +519,7 @@ class EntityResolver:
                         "node_id": candidate["node_id"],
                         "node_name": candidate["name"],
                         "candidate_count": 1,
-                        "resolution_reason": "Exact graph entity match",
+                        "resolution_reason": ("Exact graph entity or graph-provided alias match"),
                     })
 
                 elif len(candidates) > 1:
@@ -537,4 +556,80 @@ class EntityResolver:
             "input_text": text,
             "entities": results,
             "entity_count": len(results),
+            "other_entities": other_entities,
+            "geo": self.build_geo_context(text, doc, results, other_entities),
+        }
+
+    # --------------------------------------------------
+    # GEOGRAPHIC CONTEXT (for targets named only by country)
+    # --------------------------------------------------
+
+    def build_geo_context(self, text, doc, results, other_entities):
+        """Describe country mentions and the ports/routes they could refer to.
+
+        News usually says "China's port" or "the route between India and
+        China", not "Synthetic China Port". The GNN bridge uses this to pick a
+        target only when exactly one graph node fits, and refuses otherwise.
+        """
+        country_ids = []
+        for item in results:
+            if (
+                item["label"] == "COUNTRY"
+                and item["status"] == "matched"
+                and item["node_id"] not in country_ids
+            ):
+                country_ids.append(item["node_id"])
+        # Re-apply the "Indian Ocean" style exclusion computed from the doc.
+        valid = self.get_country_mentions(doc)
+        country_ids = [cid for cid in country_ids if cid in valid]
+
+        candidate_ports = []
+        for country_id in country_ids:
+            for port_id in self.get_relationship_sources(country_id, "LOCATED_IN"):
+                if self.get_node_type(port_id) == "Port":
+                    candidate_ports.append({
+                        "node_id": port_id,
+                        "node_name": self.get_node_name(port_id),
+                        "country_node_id": country_id,
+                    })
+
+        candidate_routes = []
+        if country_ids:
+            wanted = set(country_ids)
+            for node_id, node in self.nodes.items():
+                if self.get_node_type(node_id) != "ShippingRoute":
+                    continue
+                route_countries = self.get_countries_for_route(node_id)
+                if wanted.issubset(route_countries):
+                    candidate_routes.append({
+                        "node_id": node_id,
+                        "node_name": self.get_node_name(node_id),
+                        "countries": sorted(route_countries),
+                    })
+
+        known = {
+            normalize(rec["name"]) for rec in self.entities.get("COUNTRY", [])
+        }
+        unknown_locations = [
+            item["text"]
+            for item in other_entities
+            if item["label"] in {"GPE", "LOC"} and normalize(item["text"]) not in known
+        ]
+
+        return {
+            "countries": [
+                {"node_id": cid, "node_name": self.get_node_name(cid)}
+                for cid in country_ids
+            ],
+            "unknown_locations": unknown_locations,
+            "known_countries": sorted(
+                rec["name"] for rec in self.entities.get("COUNTRY", [])
+            ),
+            "context": {
+                "port": bool(PORT_CONTEXT_RE.search(text)),
+                "route": bool(ROUTE_CONTEXT_RE.search(text)),
+                "between": bool(BETWEEN_RE.search(text)),
+            },
+            "candidate_ports": candidate_ports,
+            "candidate_routes": candidate_routes,
         }

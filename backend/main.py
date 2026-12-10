@@ -1,19 +1,16 @@
 import os
 import sys
-from pathlib import Path
 from contextlib import asynccontextmanager
+from pathlib import Path
+
+# Make the project root and src/ importable however the server is started.
+_ROOT = Path(__file__).resolve().parents[1]
+for _path in (_ROOT, _ROOT / "src"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
 from datetime import date, datetime
 from typing import Any
-
-from pydantic import BaseModel, Field
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-SRC_PATH = PROJECT_ROOT / "src"
-if str(SRC_PATH) not in sys.path:
-    sys.path.insert(0, str(SRC_PATH))
-
-from atmograph.inference import AtmoGraphInference
-from NLP.gnn_bridge import build_scenario, ScenarioNeedsClarification
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,46 +18,23 @@ from neo4j.time import Date, DateTime, Time, Duration
 
 from database import DATABASE as NEO4J_DATABASE
 from database import close_connection, get_database_session
-from NLP.router import router as nlp_router, get_resolver
+from NLP.router import router as nlp_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Load the GNN once and close shared resources on shutdown."""
-    app.state.gnn_engine = None
-    try:
-        app.state.gnn_engine = AtmoGraphInference()
-        print("AtmoGraph GNN inference engine loaded.")
-    except Exception as error:
-        # Keep graph/NLP endpoints available, but prediction endpoints return 503.
-        print(f"WARNING: GNN model could not be loaded: {error}")
-
+    """Run application shutdown tasks."""
     yield
-
     close_connection()
 
 
 app = FastAPI(
     title="AtmoGraph API",
     description="Supply Chain Ripple Effect Predictor",
-    version="1.2.0",
+    version="1.3.0",
     lifespan=lifespan,
 )
 app.include_router(nlp_router)
-
-
-class NaturalLanguagePredictionRequest(BaseModel):
-    text: str = Field(..., min_length=5, description="Natural-language disruption description")
-    top_k: int = Field(default=10, ge=1, le=50)
-
-
-class StructuredPredictionRequest(BaseModel):
-    event_type: str
-    target_type: str
-    target_id: str
-    severity: float = Field(ge=0, le=5)
-    duration_days: float = Field(ge=0)
-    top_k: int = Field(default=10, ge=1, le=50)
 
 
 # During local development, React usually runs on localhost:5173 (Vite).
@@ -345,125 +319,3 @@ def get_graph():
             status_code=500,
             detail="Could not fetch graph data",
         )
-
-
-# ---------------------------------------------------------
-# GNN prediction endpoints
-# ---------------------------------------------------------
-
-def get_gnn_engine():
-    engine = getattr(app.state, "gnn_engine", None)
-    if engine is None:
-        raise HTTPException(
-            status_code=503,
-            detail="GNN model is unavailable. Check model and graph artifacts.",
-        )
-    return engine
-
-
-@app.get("/model/health", tags=["Predictions"])
-def model_health():
-    engine = getattr(app.state, "gnn_engine", None)
-    return {
-        "model_loaded": engine is not None,
-        "device": str(engine.device) if engine is not None else None,
-        "architecture_version": (
-            engine.checkpoint.get("architecture_version") if engine is not None else None
-        ),
-    }
-
-
-@app.get("/model/metadata", tags=["Predictions"])
-def model_metadata():
-    engine = get_gnn_engine()
-    return {
-        "event_types": engine.event_categories,
-        "ports": [{"id": item} for item in engine.port_ids],
-        "shipping_routes": [{"id": item} for item in engine.route_ids],
-        "industries": [
-            {"id": item, "name": engine.industry_names.get(item, item)}
-            for item in engine.industry_ids
-        ],
-        "severity_range": {"min": 0, "max": 5},
-        "data_provenance": "synthetic_training_data",
-    }
-
-
-@app.post("/predict", tags=["Predictions"])
-def predict_structured(payload: StructuredPredictionRequest):
-    engine = get_gnn_engine()
-    try:
-        result = engine.predict(
-            event_type=payload.event_type.strip().upper(),
-            target_type=payload.target_type.strip().upper(),
-            target_id=payload.target_id.strip(),
-            severity=payload.severity,
-            duration_days=payload.duration_days,
-            top_k=payload.top_k,
-        )
-        return {"success": True, "data": result}
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-
-
-@app.post("/predict/natural-language", tags=["Predictions"])
-def predict_natural_language(payload: NaturalLanguagePredictionRequest):
-    engine = get_gnn_engine()
-    try:
-        # Reuse the existing graph-backed spaCy NER/entity resolver.
-        resolver = get_resolver()
-        nlp_analysis = resolver.analyze(payload.text)
-        scenario = build_scenario(payload.text, nlp_analysis, engine)
-
-        prediction = engine.predict(
-            event_type=scenario["event_type"],
-            target_type=scenario["target_type"],
-            target_id=scenario["target_id"],
-            severity=scenario["severity"],
-            duration_days=scenario["duration_days"],
-            top_k=payload.top_k,
-        )
-
-        return {
-            "success": True,
-            "input_text": payload.text,
-            "extracted_scenario": scenario,
-            "nlp_analysis": nlp_analysis,
-            "prediction": prediction,
-            "data_provenance": "synthetic_training_data",
-        }
-    except ScenarioNeedsClarification as error:
-        # A generic news description is valid input, but the current GNN has
-        # no trained class for an unspecified disruption. Return a structured
-        # clarification response instead of a technical-looking 422.
-        analysis = nlp_analysis if "nlp_analysis" in locals() else None
-        country_mentions = []
-        if analysis:
-            country_mentions = [
-                {
-                    "text": entity.get("text"),
-                    "node_id": entity.get("node_id"),
-                    "node_name": entity.get("node_name"),
-                }
-                for entity in analysis.get("entities", [])
-                if entity.get("label") == "COUNTRY"
-                and entity.get("status") == "matched"
-            ]
-        return {
-            "success": False,
-            "needs_clarification": True,
-            "message": str(error),
-            "extracted_scenario": {
-                **error.extracted,
-                "mentioned_countries": country_mentions,
-            },
-            "nlp_analysis": analysis,
-            "data_provenance": "synthetic_training_data",
-        }
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-    except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Natural-language prediction failed: {error}",
-        ) from error
