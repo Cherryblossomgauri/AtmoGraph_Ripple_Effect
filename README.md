@@ -1,189 +1,342 @@
 # AtmoGraph — Supply Chain Ripple Effect Predictor
 
-AtmoGraph represents supply-chain dependencies as a graph and explores how disruptions at ports or shipping routes can affect connected industries.
+AtmoGraph is an experimental supply-chain disruption intelligence platform. It represents relationships between countries, ports, shipping routes and industries as a graph, extracts disruption signals from news text, and uses a Graph Neural Network (GNN) to estimate how a supported disruption may affect connected industries.
 
-> **Data note:** the included CSVs and scenario labels are synthetic and illustrative. They are not observed global trade or shipping data.
+The project combines a **FastAPI backend**, **NLP extraction and entity resolution**, a **Neo4j graph layer**, a **PyTorch Geometric heterogeneous GNN**, and a **React dashboard**.
 
-## Architecture
+> **Important research limitation:** The current graph data, scenario data and model training/evaluation artifacts are synthetic and illustrative. The current GNN has not been validated against observed real-world disruption outcomes. Treat its outputs as experimental model estimates, not operational forecasts.
+
+**Deployed API:** https://atmograph-ripple-effect.onrender.com  
+**API documentation:** https://atmograph-ripple-effect.onrender.com/docs
+
+---
+
+## Project objectives
+
+- Represent supply-chain dependencies as interconnected graph entities rather than isolated records.
+- Extract disruption-related information from unstructured news text.
+- Resolve mentioned countries and supply-chain entities against the project graph.
+- Convert supported disruption descriptions into model scenarios.
+- Estimate industry-level impact, propagation hops and delay for supported scenarios.
+- Present graph structure, NLP results and prediction outputs through an interactive dashboard.
+
+## Main capabilities
+
+### 1. News analysis and NLP
+
+The NLP pipeline combines spaCy-based entity processing, project aliases, graph-aware entity resolution and a transparent rule-based disruption parser. It can identify disruption evidence, target categories, severity and reported duration when the wording provides them.
+
+The parser recognizes event families including factory shutdowns, cyberattacks, fires, earthquakes, floods, storms, labor disruptions, port congestion, route closures, equipment failures, raw-material shortages, trade restrictions and transport disruptions. Unclear events remain `UNKNOWN` rather than being forced into a known class.
+
+**Important distinction:** Detecting an event in text does not mean the GNN can predict it. The current model was trained on five event classes:
+
+- `EQUIPMENT_FAILURE`
+- `FLOOD`
+- `PORT_STRIKE`
+- `ROUTE_CLOSURE`
+- `STORM`
+
+Some extracted events have an explicitly marked approximate mapping to a trained class; unsupported events require clarification and should not be presented as directly supported predictions. Check the prediction response's `extraction` details and `warnings` for mappings, assumptions and limitations.
+
+### 2. Graph Neural Network
+
+The GNN is a heterogeneous, scenario-aware model implemented with PyTorch and PyTorch Geometric. It uses graph relationships and scenario context to produce three prediction outputs for industry-level impact:
+
+- **Impact:** estimated impact score/probability.
+- **Propagation hops:** predicted propagation depth through the network.
+- **Delay:** estimated delay in days.
+
+These are model outputs based on the current training data and should be interpreted as experimental estimates. The current synthetic evaluation does not establish real-world predictive accuracy.
+
+### 3. Supply-chain graph
+
+Neo4j stores the graph entities and their relationships. The API exposes graph data, statistics, schema and connectivity information for the dashboard. NLP entity resolution can use the configured graph source and local project data fallback where supported.
+
+### 4. Interactive frontend
+
+The React dashboard is located in `atmograph-frontend/` and is organized into four workspaces:
+
+| Workspace | Included sections | Purpose |
+|---|---|---|
+| **Overview** | Global Supply Chain Overview; Disruption Monitor | Risk overview, map, key indicators and disruption monitoring. |
+| **Intelligence** | News & NLP Analysis; Ripple Effect & Impact Prediction | Analyze news, inspect extracted entities/events and run supported GNN scenarios. |
+| **Network** | Supply Chain Geo-Map & Neo4j Graph; Entities & Network Directory | Explore graph topology and browse countries, ports, routes, industries and disruption entities. |
+| **Reports** | Reports & Disruption Analytics; Backend Settings & System Health | Review available analytics, export data, configure the API URL and inspect service health. |
+
+The frontend uses React, TypeScript, Vite, Tailwind CSS, Cytoscape, Recharts and D3-based geographic visualization.
+
+---
+
+## System architecture
 
 ```mermaid
-flowchart LR
- A[CSV data] --> B[Validation]
- B --> C[Neo4j knowledge graph]
- A --> D[Scenario tensor builder]
- D --> E[Weighted relational GNN]
- E --> F[Impact + hops + delay]
- G[News text] --> H[NLP entity resolution]
- H --> C
- H --> I[Scenario extraction: event, target, severity, duration]
- I --> E
+flowchart TD
+    A[News or disruption text] --> B[NLP extraction]
+    B --> C[Entity resolution]
+    C <--> D[(Neo4j graph)]
+    B --> E[Event, target, severity and duration]
+    E --> F[Scenario validation and model compatibility]
+    F --> G[Heterogeneous GNN]
+    G --> H[Impact, propagation hops and delay]
+    D --> I[FastAPI backend]
+    H --> I
+    I <--> J[React dashboard]
 ```
 
-## Compact project structure
+### Technology stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS |
+| Graph visualization | Cytoscape, D3 geographic utilities |
+| Charts | Recharts |
+| Backend API | FastAPI, Uvicorn, Pydantic |
+| NLP | spaCy, rule-based disruption extraction, entity resolver |
+| Graph database | Neo4j |
+| GNN / ML | PyTorch, PyTorch Geometric |
+| Testing | pytest; frontend TypeScript checks and unit tests |
+
+---
+
+## Repository structure
 
 ```text
 AtmoGraph/
-├── backend/                 # FastAPI application
-├── NLP/                     # Entity extraction and resolution
+├── backend/                 FastAPI application and graph endpoints
+|─── atmograpgh-frontend           
+├── NLP/                     News parsing, entity resolution and NLP-to-GNN bridge
+├── src/atmograph/           Graph construction, features, model, training and inference
 ├── data/
-│   ├── synthetic/           # Versioned illustrative CSV inputs
-│   └── artifacts/           # Generated tensors, checkpoints and reports
-├── docs/                    # Architecture, schema and data dictionary
-├── notebooks/               # Exploration
-├── scripts/                 # Validation, data generation, loading and run commands
-├── src/atmograph/           # Core graph, data, features, model and training code
-├── tests/
-├── database.py              # Shared Neo4j connection for API
-└── requirements.txt
+│   ├── synthetic/           Illustrative graph and scenario CSV inputs
+│   ├── global/              Instructions for validated source-backed data imports
+│   └── artifacts/           Model checkpoints, graph tensors and evaluation reports
+├── scripts/                 Data validation, generation, graph loading and model scripts
+├── tests/                   Backend and NLP/data tests
+├── docs/                    Architecture, graph schema, data dictionary and integration notes
+├── notebooks/               Exploratory notebooks
+├── atmograph-frontend/      React dashboard and API proxy
+├── database.py              Neo4j connection helpers
+├── requirements.txt         Python dependencies
+└── README.md
 ```
 
-## Requirements
+---
 
-- **Python 3.11 or 3.12** (PyTorch, torch-geometric and spaCy wheels may not exist yet for newer versions such as 3.14).
-- **Neo4j** is optional. It is only needed for the graph endpoints (`/graph`, `/health`) and `scripts/load_neo4j.py`. The NLP → GNN endpoint can run from the local CSV files instead.
+## Development progress
 
-## 1. Setup
+| Week | Focus | Work completed |
+|---|---|---|
+| **Week 3** | GNN development | Worked on the Graph Neural Network component for modeling supply-chain relationships and estimating disruption impact, propagation hops and delay across connected industries. |
+| **Week 4** | Frontend and NLP | Worked on the interactive dashboard and NLP workflow, including news analysis, entity resolution, disruption extraction and presentation of event details such as type, severity and duration. Also worked on frontend-backend integration and debugging. |
 
-**Windows (PowerShell)**
+---
+
+## Getting started
+
+### Prerequisites
+
+- Python **3.11 or 3.12** is recommended for compatibility with the PyTorch, PyTorch Geometric and spaCy dependencies.
+- Node.js 20 or later and npm.
+- Neo4j for graph database functionality. The NLP resolver also has configurable local graph-source behavior; some graph API endpoints require a working Neo4j connection.
+
+### 1. Set up the backend
+
+From the repository root:
+
+```bash
+python -m venv .venv
+```
+
+Activate the environment:
 
 ```powershell
-py -3.11 -m venv .venv
+# Windows PowerShell
 .venv\Scripts\Activate.ps1
+```
+
+```bash
+# macOS / Linux
+source .venv/bin/activate
+```
+
+Install dependencies and configure environment variables:
+
+```bash
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 python -m spacy download en_core_web_sm
+```
+
+Create your local environment file:
+
+```powershell
+# Windows PowerShell
 Copy-Item .env.example .env
 ```
 
-**macOS / Linux**
-
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-python -m spacy download en_core_web_sm
+# macOS / Linux
 cp .env.example .env
 ```
 
-> `torch-geometric` and the spaCy model `en_core_web_sm` are both required. The model **cannot** be installed from `requirements.txt`, so the `spacy download` command is a separate step.
+Set your Neo4j credentials in `.env`. Never commit `.env` or publish database credentials.
 
-Edit `.env` if you use Neo4j (never commit it). To run **without Neo4j**, leave the Neo4j values as they are and set:
+Start the API:
 
-```text
-ATMOGRAPH_GRAPH_SOURCE=csv
-```
-
-## 2. Prepare data and model
-
-Run these from the project root, in order. If `data/artifacts/*.pt` already exist you can skip steps 4 and 5.
-
-```powershell
-python scripts/validate_data.py      # 1. check the CSV inputs
-python scripts/generate_data.py      # 2. (optional) regenerate synthetic CSVs
-python scripts/load_neo4j.py         # 3. (optional, needs Neo4j credentials in .env)
-python scripts/build_dataset.py      # 4. build graph tensors -> data/artifacts/heterogeneous_graph.pt
-python scripts/train_model.py        # 5. train the GNN       -> data/artifacts/atmograph_heterogeneous_model.pt
-```
-
-Artifacts under `data/artifacts/` are git-ignored on purpose.
-
-## 3. Start the API
-
-```powershell
+```bash
 uvicorn backend.main:app --reload
 ```
 
-- Interactive docs: <http://127.0.0.1:8000/docs>
-- Pipeline check: <http://127.0.0.1:8000/nlp/status> shows which graph source, spaCy model and GNN checkpoint are loaded, and the exact error if any is missing. **Open this first if something fails.**
+Useful local URLs:
 
-Hosting platforms that assign a port through `PORT` work without extra settings. Set `ATMOGRAPH_GRAPH_API_URL` only if the API is reachable at a different address from itself.
+- API root: http://127.0.0.1:8000/
+- Swagger documentation: http://127.0.0.1:8000/docs
+- NLP/GNN readiness: http://127.0.0.1:8000/nlp/status
+- Graph API: http://127.0.0.1:8000/graph
 
-## 4. Try the natural-language prediction
+### 2. Set up the frontend
+
+Open a second terminal:
+
+```bash
+cd atmograph-frontend
+npm install
+```
+
+Create the frontend environment file and set the backend URL:
 
 ```powershell
-$body = @{ text = "Dockworkers walked out at China's port for a week, severe impact."; top_k = 5 } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/predict/natural-language -ContentType "application/json" -Body $body
+# Windows PowerShell
+Copy-Item .env.example .env
 ```
+
+```bash
+# macOS / Linux
+cp .env.example .env
+```
+
+Set `VITE_API_BASE_URL` in `atmograph-frontend/.env`:
+
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8000
+```
+
+Run the frontend:
+
+```bash
+npm run dev
+```
+
+Open the local URL printed by Vite/the development server (the project frontend README documents the configured server port). The backend's `FRONTEND_ORIGINS` must include the frontend origin when the browser calls the API directly.
+
+Useful frontend commands:
+
+```bash
+npm run lint    # TypeScript check
+npm test        # Frontend unit tests
+npm run build   # Production build
+```
+
+---
+
+## Data and model workflow
+
+The repository includes synthetic illustrative CSV inputs and model artifacts. If you need to regenerate the baseline from the included synthetic inputs, run the relevant scripts from the repository root:
+
+```bash
+python scripts/validate_data.py
+python scripts/build_dataset.py
+python scripts/train_model.py
+```
+
+Optional synthetic data regeneration:
+
+```bash
+python scripts/generate_data.py
+```
+
+Optional Neo4j loading (requires valid Neo4j environment variables):
+
+```bash
+python scripts/load_neo4j.py
+```
+
+For importing externally sourced, normalized global datasets, first read [`data/global/README.md`](data/global/README.md) and [`docs/disruption_and_global_data_upgrade.md`](docs/disruption_and_global_data_upgrade.md). The import scripts validate supplied files; they do not create real-world data when source files are absent.
+
+---
+
+## API endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/` | API status and documentation path. |
+| `GET` | `/health`, `/graph/health` | Neo4j connectivity health check. |
+| `GET` | `/graph` | Graph nodes and relationships for visualization. |
+| `GET` | `/graph/stats` | Node and relationship counts. |
+| `GET` | `/graph/schema` | Neo4j labels and relationship types. |
+| `GET` | `/nlp/status` | NLP resolver and GNN engine readiness/status. |
+| `POST` | `/analyze` | Resolve graph entities and attach disruption extraction results. |
+| `POST` | `/disruptions/parse` | Extract disruption signals without requiring a graph match. |
+| `POST` | `/predict/natural-language` | Convert text into a scenario and run GNN impact inference. |
+
+### Example: analyze disruption text
+
+```bash
+curl -X POST http://127.0.0.1:8000/disruptions/parse \
+  -H "Content-Type: application/json" \
+  -d '{"text":"A storm disrupted port operations for five days."}'
+```
+
+### Example: run an impact prediction
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict/natural-language \
   -H "Content-Type: application/json" \
-  -d '{"text": "A typhoon is battering China'"'"'s port, severe delays for 10 days.", "top_k": 5}'
+  -d '{"text":"A storm disrupted the port in China for five days.","top_k":5,"allow_proxy_events":true}'
 ```
 
-Ordinary news wording works; you do not need graph names or model labels:
+The prediction endpoint may return a clarification response when the event is not supported, the target is ambiguous, or the text does not contain enough information. Read the `extraction` object and its `warnings`; defaulted values and proxy mappings must not be mistaken for facts extracted from the news.
 
-| You write | The system understands |
+---
+
+## Configuration
+
+| Variable | Purpose |
 |---|---|
-| "workers went on strike", "dockworkers walked out", "labour unrest" | `PORT_STRIKE` |
-| "typhoon", "hurricane", "heavy weather", "high winds" | `STORM` |
-| "flash flooding", "inundated" | `FLOOD` |
-| "crane collapsed", "power outage", "equipment breakdown" | `EQUIPMENT_FAILURE` |
-| "the route between India and China was blocked" | `ROUTE_CLOSURE` on the matching route |
-| "China's port", "the Japanese port", "Port of Germany", "U.S. port" | the one port in that country |
-| "for a week", "10-day", "12 hours", "two weeks" | duration in days |
-| "severe storm", "minor delays", "severity 4/5", "Category 4" | severity 1–5 |
+| `NEO4J_URI` | Neo4j connection URI. |
+| `NEO4J_USERNAME` | Neo4j username. |
+| `NEO4J_PASSWORD` | Neo4j password. |
+| `NEO4J_DATABASE` | Neo4j database name. |
+| `FRONTEND_ORIGINS` | Comma-separated frontend origins allowed by FastAPI CORS. |
+| `ATMOGRAPH_GRAPH_SOURCE` | NLP entity source mode: `auto`, `api` or `csv`. |
+| `ATMOGRAPH_GRAPH_API_URL` | Optional graph API URL override for entity resolution. |
+| `ATMOGRAPH_SPACY_MODEL` | Optional spaCy model override. |
+| `VITE_API_BASE_URL` | Frontend backend base URL (frontend `.env`). |
 
-What the response tells you:
+---
 
-- `success: true` returns `scenario`, `prediction`, and `extraction`. Always read `extraction.warnings`: it lists every value that was **defaulted** (severity 3/5, duration 7 days), **approximated** (e.g. a fire or cyberattack scored as `EQUIPMENT_FAILURE`) or **inferred** (target picked from a country name).
-- `success: false, needs_clarification: true` (HTTP 200) means the text has no cause the GNN can score, or the cause is one it was not trained on (for example port congestion, sanctions). The response says which.
-- HTTP **422** means the target could not be resolved to exactly one graph port or route (none found, several found, or a place that is not in the graph). The message lists the valid choices.
-- Send `"allow_proxy_events": false` to turn off nearest-class approximations.
+## Limitations and responsible interpretation
 
-The model was trained on **synthetic** scenarios (durations 2–28 days, severity 1–5). Longer durations are accepted but flagged as extrapolation.
+- The included graph/scenario data and model artifacts are synthetic and illustrative; they are not a verified representation of global trade flows.
+- The GNN has not been validated against historical real-world disruption outcomes. Do not describe the current output as a proven forecast or operational decision.
+- The NLP disruption parser is rule-based. It can miss unfamiliar wording and may return `UNKNOWN` when no configured pattern matches.
+- The NLP parser supports more event families than the GNN. Only the five trained event classes listed above are native model classes; explicitly marked proxy mappings are approximations.
+- Severity and duration should be considered reported only when supported by the input. If the prediction pipeline supplies defaults, inspect the returned warnings.
+- Neo4j-dependent graph endpoints require a reachable database and valid credentials.
 
-## 5. Run the tests
+## Documentation
 
-```powershell
-python -m pytest
-```
+- [Architecture](docs/architecture.md)
+- [Graph schema](docs/graph_schema.md)
+- [Data dictionary](docs/data_dictionary.md)
+- [NLP and GNN API integration](docs/nlp_gnn_api_integration.md)
+- [Disruption extraction and global data upgrade](docs/disruption_and_global_data_upgrade.md)
+- [Submission upgrade notes](docs/SUBMISSION_UPGRADE_NOTES.md)
+- [Global data import guide](data/global/README.md)
+- [Git workflow](docs/github_workflow.md)
 
-The tests use a stand-in for the GNN, so they run without torch, Neo4j or trained artifacts.
+---
 
-## Troubleshooting
+## License and project status
 
-| Symptom | Cause and fix |
-|---|---|
-| `Can't find model 'en_core_web_sm'` | Run `python -m spacy download en_core_web_sm`. The pipeline still starts with a blank model but loses place/date recognition (see `/nlp/status`). |
-| `No module named 'torch_geometric'` or `torch` | `pip install -r requirements.txt` inside the activated virtual environment, on Python 3.11 or 3.12. |
-| `/predict/natural-language` returns 503 "GNN inference engine is unavailable" | Missing torch or checkpoint. Run steps 4 and 5 in section 2. |
-| `/analyze` or `/predict` returns 503 "resolver is unavailable" | The graph source failed. Set `ATMOGRAPH_GRAPH_SOURCE=csv`, or fix Neo4j credentials in `.env`. |
-| Log says `Falling back to local CSV graph` | The API could not read Neo4j, so the NLP used `data/synthetic/*.csv`. Expected without Neo4j. Set `ATMOGRAPH_GRAPH_SOURCE=api` to make it an error instead. |
-| 422 "matches several ports/routes" | The text names a country with more than one candidate. Name the port or route (for example `ROUTE_001`). |
-| 422 "X is not in the AtmoGraph graph" | The place is not a graph country. The message lists the countries that are. |
-| `success: false` with `unsupported_by_model` | The cause is real but the GNN has only 5 trained classes. Retrain with a new class or mention a supported cause. |
-| A country or port in the news is not recognised | Add its everyday names to `NLP/aliases.py` (`COUNTRY_ALIASES`, keyed by `country_id`), then restart the API. |
-
-## Model outputs
-
-The model has a shared graph encoder and three heads:
-
-1. **Impact:** probability/logit that an industry is affected.
-2. **Propagation depth:** direct impact or 1–3 downstream hops, trained only on affected industries.
-3. **Delay:** non-negative estimated delay in days, trained only on affected industries.
-
-Normalization statistics are fitted on training scenarios and reused for validation/test. The current synthetic labels only support prototype experiments; real-world validation requires reliable observed disruption outcomes.
-
-## Git branch workflow
-
-Keep `main` stable and develop this architecture on `refactor/atmograph-new-architecture`. See `docs/github_workflow.md` for commands.
-
-
-## Disruption extraction and global source-data intake
-
-The NLP API exposes:
-
-| Endpoint | Purpose |
-|---|---|
-| `POST /predict/natural-language` | text → graph target → scenario → GNN impact prediction |
-| `POST /analyze` | graph entity resolution plus a `disruption_extraction` object; also returns `geo` (countries, candidate ports/routes) and `other_entities` (places, dates) |
-| `POST /disruptions/parse` | graph-independent event extraction (14 event families) |
-| `GET /nlp/status` | what is loaded, and why anything failed |
-
-The extraction is a rule-based baseline: it only reports what the wording supports, and unknown duration/severity stay unset in `/disruptions/parse`. The GNN endpoint discloses any default or approximation it applies. See `docs/nlp_gnn_api_integration.md`.
-
-For source-backed global graph data, see `data/global/README.md` and `docs/disruption_and_global_data_upgrade.md`. The importer accepts normalized source CSVs, validates referential integrity, and retains source provenance. It does not fabricate real-world routes, port-industry links, or disruption outcome labels.
-
-**Submission limitation:** the existing GNN checkpoint remains trained on synthetic scenarios. It has not been retrained or validated against real-world disruption outcomes. Do not describe the new parser as a globally trained predictive model.
+This repository is an evolving development project. Review the source code, data provenance and model limitations before using outputs outside a demonstration or research setting.
