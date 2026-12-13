@@ -20,3 +20,28 @@ logs/*
 .DS_Store
 .vscode/
 .idea/
+# Node.js dependencies
+node_modules/
+**/node_modules/
+
+# Package manager logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Build outputs
+dist/
+build/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Framework caches
+.next/
+.vite/
+.turbo/
+
+# Coverage
+coverage/
