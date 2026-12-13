@@ -1,0 +1,89 @@
+{
+  "input_text": "A storm hit Synthetic China Port for 3 days.",
+  "entities": [
+    {
+      "text": "storm",
+      "label": "DISRUPTION",
+      "status": "matched",
+      "node_id": "Disruption:DISR_002",
+      "node_name": "STORM",
+      "candidate_count": 2,
+      "score": 3,
+      "resolution_reason": "AFFECTS target is Port",
+      "affected_targets": [
+        {
+          "node_id": "Port:PORT_CHN_01",
+          "node_type": "Port",
+          "node_name": "Synthetic China Port"
+        }
+      ]
+    },
+    {
+      "text": "Synthetic China Port",
+      "label": "PORT",
+      "status": "matched",
+      "node_id": "Port:PORT_CHN_01",
+      "node_name": "Synthetic China Port",
+      "candidate_count": 1,
+      "resolution_reason": "Exact graph entity or graph-provided alias match"
+    }
+  ],
+  "entity_count": 2,
+  "other_entities": [
+    {
+      "text": "3 days",
+      "label": "DATE"
+    }
+  ],
+  "geo": {
+    "countries": [],
+    "unknown_locations": [],
+    "known_countries": [
+      "China",
+      "Germany",
+      "India",
+      "Japan",
+      "United States"
+    ],
+    "context": {
+      "port": true,
+      "route": false,
+      "between": false
+    },
+    "candidate_ports": [],
+    "candidate_routes": []
+  },
+  "disruption_extraction": {
+    "input_text": "A storm hit Synthetic China Port for 3 days.",
+    "event_types": [
+      "STORM"
+    ],
+    "event_status": "detected",
+    "event_evidence": [
+      {
+        "event_type": "STORM",
+        "evidence": "storm",
+        "start": 2,
+        "end": 7
+      }
+    ],
+    "target_types": [
+      "PORT"
+    ],
+    "severity": {
+      "value": null,
+      "status": "unknown",
+      "source": null
+    },
+    "duration": {
+      "value_days": 3.0,
+      "status": "reported",
+      "source_text": "3 days",
+      "is_range": false
+    },
+    "model_compatibility": {
+      "status": "not_checked",
+      "note": "Event extraction does not mean the GNN has been trained to predict this event type."
+    }
+  }
+}

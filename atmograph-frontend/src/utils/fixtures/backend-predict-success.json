@@ -1,0 +1,137 @@
+{
+  "success": true,
+  "scenario": {
+    "event_type": "PORT_STRIKE",
+    "target_type": "PORT",
+    "target_id": "PORT_CHN_01",
+    "severity": 5.0,
+    "duration_days": 7.0
+  },
+  "extraction": {
+    "event_source": "text_pattern",
+    "event_evidence": "Dockworkers walked out",
+    "secondary_events": [],
+    "severity_source": "textual_severe",
+    "severity_candidates": [
+      "severe"
+    ],
+    "duration_source": "explicit_text",
+    "duration_evidence": "a week",
+    "target_name": "Synthetic China Port",
+    "target_resolution": "inferred_from_country",
+    "warnings": [
+      "Target was inferred from the country mention (China) as Synthetic China Port."
+    ],
+    "event_scores": {
+      "PORT_STRIKE": 3.25
+    },
+    "target_resolution_basis": "text_mentions_port"
+  },
+  "prediction": {
+    "scenario": {
+      "event_type": "PORT_STRIKE",
+      "target_type": "PORT",
+      "target_id": "PORT_CHN_01",
+      "severity": 5.0,
+      "duration_days": 7.0,
+      "top_k": 10
+    },
+    "summary": {
+      "total_industries": 2,
+      "predicted_affected_industries": 1
+    },
+    "predictions": [
+      {
+        "industry_id": "IND_AGRI",
+        "industry_name": "Agriculture",
+        "impact_probability": 0.91,
+        "affected": true,
+        "predicted_delay_days": 3.2,
+        "predicted_propagation_hops": 0
+      },
+      {
+        "industry_id": "IND_MIN",
+        "industry_name": "Mining",
+        "impact_probability": 0.12,
+        "affected": false,
+        "predicted_delay_days": 0.0,
+        "predicted_propagation_hops": -1
+      }
+    ],
+    "data_provenance": "synthetic_training_data"
+  },
+  "nlp": {
+    "entities": [
+      {
+        "text": "China",
+        "label": "COUNTRY",
+        "status": "matched",
+        "node_id": "Country:CHN",
+        "node_name": "China",
+        "candidate_count": 1,
+        "resolution_reason": "Exact graph entity or graph-provided alias match"
+      }
+    ],
+    "other_entities": [
+      {
+        "text": "a week",
+        "label": "DATE"
+      }
+    ],
+    "geo": {
+      "countries": [
+        {
+          "node_id": "Country:CHN",
+          "node_name": "China"
+        }
+      ],
+      "unknown_locations": [],
+      "known_countries": [
+        "China",
+        "Germany",
+        "India",
+        "Japan",
+        "United States"
+      ],
+      "context": {
+        "port": true,
+        "route": false,
+        "between": false
+      },
+      "candidate_ports": [
+        {
+          "node_id": "Port:PORT_CHN_01",
+          "node_name": "Synthetic China Port",
+          "country_node_id": "Country:CHN"
+        }
+      ],
+      "candidate_routes": [
+        {
+          "node_id": "ShippingRoute:ROUTE_001",
+          "node_name": "ROUTE_001",
+          "countries": [
+            "Country:CHN",
+            "Country:IND"
+          ]
+        },
+        {
+          "node_id": "ShippingRoute:ROUTE_002",
+          "node_name": "ROUTE_002",
+          "countries": [
+            "Country:CHN",
+            "Country:JPN"
+          ]
+        },
+        {
+          "node_id": "ShippingRoute:ROUTE_007",
+          "node_name": "ROUTE_007",
+          "countries": [
+            "Country:CHN",
+            "Country:USA"
+          ]
+        }
+      ]
+    },
+    "graph_source": "csv"
+  }
+}

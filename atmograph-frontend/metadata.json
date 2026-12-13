@@ -1,0 +1,8 @@
+{
+  "name": "AtmoGraph — Supply Chain Intelligence Platform",
+  "description": "AI-powered supply chain disruption monitoring, NLP entity resolution, Neo4j knowledge graph exploration, and GNN ripple-effect impact prediction.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

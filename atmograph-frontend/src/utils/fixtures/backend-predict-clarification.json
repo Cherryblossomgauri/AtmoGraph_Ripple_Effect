@@ -1,0 +1,54 @@
+{
+  "success": false,
+  "needs_clarification": true,
+  "message": "The text describes PORT_CONGESTION, which the current GNN was not trained on. It can score only: EQUIPMENT_FAILURE, FLOOD, PORT_STRIKE, ROUTE_CLOSURE, STORM. Mention one of those causes if it applies, or retrain the model with a class for this event type.",
+  "extracted": {
+    "event_type": null,
+    "event_status": "unsupported_by_model",
+    "detected_event_types": [
+      "PORT_CONGESTION"
+    ],
+    "supported_event_types": [
+      "EQUIPMENT_FAILURE",
+      "FLOOD",
+      "PORT_STRIKE",
+      "ROUTE_CLOSURE",
+      "STORM"
+    ],
+    "requires_clarification": true
+  },
+  "countries": [],
+  "nlp": {
+    "entities": [
+      {
+        "text": "Synthetic India Port",
+        "label": "PORT",
+        "status": "matched",
+        "node_id": "Port:PORT_IND_01",
+        "node_name": "Synthetic India Port",
+        "candidate_count": 1,
+        "resolution_reason": "Exact graph entity or graph-provided alias match"
+      }
+    ],
+    "other_entities": [],
+    "geo": {
+      "countries": [],
+      "unknown_locations": [],
+      "known_countries": [
+        "China",
+        "Germany",
+        "India",
+        "Japan",
+        "United States"
+      ],
+      "context": {
+        "port": true,
+        "route": false,
+        "between": false
+      },
+      "candidate_ports": [],
+      "candidate_routes": []
+    },
+    "graph_source": "csv"
+  }
+}
